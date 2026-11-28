@@ -1,9 +1,12 @@
 """F2: tenants are persisted boundaries, not routing labels."""
+import os
 import bcrypt
 import pytest
 
 from app import db
-from app.models import Group, Module, Tenant, TenantMembership, Trigger, User
+from app.models import (
+    Group, Module, Tenant, TenantMembership, Trigger, Upload, User,
+)
 from app.services.api_key import create_api_key
 from app.services.tenant import (
     create_tenant, get_current_tenant_id, tenant_context, unscoped_query,
@@ -232,6 +235,8 @@ class TestRawSqlAndWebhookBoundaries:
             assert 'Beta SQL' not in names
             with pytest.raises(ValueError):
                 execute_tenant_sql('SELECT * FROM main.modules')
+            _columns, users = execute_tenant_sql('SELECT username FROM users')
+            assert [row[0] for row in users] == []
 
         with tenant_context(second.id):
             _columns, rows = execute_tenant_sql('SELECT name FROM modules')
@@ -278,3 +283,156 @@ class TestRawSqlAndWebhookBoundaries:
         assert client.post(
             '/__api/webhook/shared-hook?token=wrong-token', json={'ok': True}
         ).status_code == 401
+
+    def test_uploads_are_partitioned_on_disk(self, app, app_context, clean_db):
+        import io
+        from werkzeug.datastructures import FileStorage
+        from app.services.file_upload import get_upload_file_path, upload_file
+
+        first = create_tenant('Upload first', 'upload-first')
+        second = create_tenant('Upload second', 'upload-second')
+        png = (
+            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01'
+            b'\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89'
+        )
+        with tenant_context(first.id):
+            upload = upload_file(FileStorage(
+                stream=io.BytesIO(png), filename='tenant.png',
+                content_type='image/png',
+            ))
+            path = get_upload_file_path(upload)
+            assert f'/uploads/{first.id}/' in path.replace('\\', '/')
+            assert os.path.isfile(path)
+
+        with tenant_context(second.id):
+            assert db.session.query(Upload).filter_by(
+                filename=upload.filename
+            ).first() is None
+
+    def test_upload_routes_deny_other_tenants(self, client, app_context, clean_db):
+        import io
+        from werkzeug.datastructures import FileStorage
+        from app.services.file_upload import upload_file
+
+        first = create_tenant('Serve first', 'serve-first')
+        second = create_tenant('Serve second', 'serve-second')
+        user = _user('upload-serve-user')
+        db.session.add(user)
+        db.session.commit()
+        for tenant in (first, second):
+            db.session.add(TenantMembership(
+                user_id=user.id, tenant_id=tenant.id, role='admin', is_active=True
+            ))
+        db.session.commit()
+
+        png = (
+            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01'
+            b'\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89'
+        )
+        with tenant_context(first.id):
+            upload = upload_file(FileStorage(
+                stream=io.BytesIO(png), filename='private.png',
+                content_type='image/png',
+            ))
+            filename = upload.filename
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(first.id)
+        assert client.get(f'/uploads/{filename}').status_code == 200
+
+        with client.session_transaction() as sess:
+            sess['tenant_id'] = str(second.id)
+        assert client.get(f'/uploads/{filename}').status_code == 404
+
+    def test_dynamic_index_operations_require_tenant_registration(
+        self, client, app_context, clean_db
+    ):
+        from sqlalchemy import String, inspect as sa_inspect
+        from app.models import DynamicModel
+
+        first = create_tenant('Index first', 'index-first')
+        second = create_tenant('Index second', 'index-second')
+        user = _user('index-user')
+        db.session.add(user)
+        db.session.commit()
+        for tenant in (first, second):
+            db.session.add(TenantMembership(
+                user_id=user.id, tenant_id=tenant.id, role='admin', is_active=True
+            ))
+        db.session.commit()
+
+        with tenant_context(first.id):
+            module = Module(
+                name='Index owner', slug='index-owner', version='1.0.0', author='Test'
+            )
+            db.session.add(module)
+            db.session.commit()
+            DynamicModel.get_or_create(
+                'tenant_index_widgets',
+                columns={'label': String(200), 'code': String(200)},
+                module_id=module.id,
+            )
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(first.id)
+            sess['csrf_token'] = 'tenant-index-token'
+        assert client.post(
+            '/__admin/indexes/tenant_index_widgets/add',
+            data={'column': 'label', 'csrf_token': 'tenant-index-token'},
+        ).status_code == 302
+
+        with client.session_transaction() as sess:
+            sess['tenant_id'] = str(second.id)
+        client.post(
+            '/__admin/indexes/tenant_index_widgets/add',
+            data={'column': 'code', 'csrf_token': 'tenant-index-token'},
+        )
+
+        indexes = {
+            idx['name']
+            for idx in sa_inspect(db.engine).get_indexes('tenant_index_widgets')
+        }
+        assert 'idx_tenant_index_widgets_label' in indexes
+        assert 'idx_tenant_index_widgets_code' not in indexes
+
+    def test_dashboard_counts_follow_the_active_tenant(
+        self, client, app_context, clean_db
+    ):
+        first = create_tenant('Dashboard first', 'dashboard-first')
+        second = create_tenant('Dashboard second', 'dashboard-second')
+        user = _user('dashboard-user')
+        db.session.add(user)
+        db.session.commit()
+        for tenant in (first, second):
+            db.session.add(TenantMembership(
+                user_id=user.id, tenant_id=tenant.id, role='admin', is_active=True
+            ))
+        db.session.commit()
+
+        with tenant_context(first.id):
+            db.session.add(Module(
+                name='Dashboard alpha', slug='dashboard-alpha',
+                version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+        with tenant_context(second.id):
+            db.session.add(Module(
+                name='Dashboard beta', slug='dashboard-beta',
+                version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(first.id)
+        body = client.get('/__admin/dashboard/').get_data(as_text=True)
+        assert 'Dashboard alpha' in body
+        assert 'Dashboard beta' not in body
+
+        with client.session_transaction() as sess:
+            sess['tenant_id'] = str(second.id)
+        body = client.get('/__admin/dashboard/').get_data(as_text=True)
+        assert 'Dashboard beta' in body
+        assert 'Dashboard alpha' not in body

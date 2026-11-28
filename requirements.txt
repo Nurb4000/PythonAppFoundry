@@ -17,5 +17,6 @@ reportlab==4.2.5
 # reportlab allows newer chardet versions, but requests 2.32.3 supports <6.
 chardet==5.2.0
 gunicorn==22.0.0
-# Optional: required for PostgreSQL database migration support.
-# psycopg2-binary==2.9.9
+# PostgreSQL driver is packaged so DATABASE_URL/postgresql:// works without
+# manually editing the image or requirements file.
+psycopg2-binary==2.9.9

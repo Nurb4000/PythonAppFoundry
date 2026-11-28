@@ -51,6 +51,27 @@ Key variables in `.env`:
 
 See `.env.docker.example` for all variables.
 
+### PostgreSQL
+
+The image includes the pinned `psycopg2-binary` driver, so no extra install step
+is needed. Set `DATABASE_URL` to any SQLAlchemy-supported PostgreSQL spelling,
+for example:
+
+```bash
+DATABASE_URL=postgresql://appfoundry:changeme@db:5432/pythonappfoundry
+```
+
+`postgresql+psycopg2://` is accepted directly, and the legacy `postgres://`
+spelling is rewritten to `postgresql+psycopg2://` when the app reads
+`DATABASE_URL`. Alembic reads the running application's normalized URL;
+`migrations/alembic.ini` contains no fallback database. The admin migration page
+accepts all three forms and verifies that the driver is importable before making
+changes.
+
+If you use the bundled `db` service, keep its `POSTGRES_*` values consistent with
+`DATABASE_URL`. For an external database, point `DATABASE_URL` at that host and
+do not rely on the bundled container.
+
 ## Production Checklist
 
 - [ ] Set `SECRET_KEY` to a random 32-byte hex string (startup fails otherwise)
@@ -90,7 +111,7 @@ docker compose logs llamacpp
 
 All application data is stored in `./instance/`:
 - `data.db` — SQLite database (or PostgreSQL data in `postgres_data` volume)
-- `uploads/` — User uploaded files
+- `uploads/<tenant-id>/` — User uploaded files, partitioned by tenant (legacy files in the root remain readable)
 - `backups/` — Database backups
 - `credential.key` — Encryption key for credentials
 - `logs/` — Application logs

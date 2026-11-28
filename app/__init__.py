@@ -287,9 +287,12 @@ def create_app(config_class=None):
         upload = db.session.query(Upload).filter_by(filename=filename).first()
         if not upload:
             abort(404)
+        from app.services.file_upload import get_upload_file_path
+        file_path = get_upload_file_path(upload)
         # Never render user uploads as active content in the app's origin.
         return send_from_directory(
-            upload_dir, filename, as_attachment=True, download_name=filename
+            os.path.dirname(file_path), os.path.basename(file_path),
+            as_attachment=True, download_name=os.path.basename(file_path),
         )
 
     @app.template_filter('attr')
@@ -323,7 +326,20 @@ def create_app(config_class=None):
                     'jobs': job_count
                 }
             else:
-                checks['components']['scheduler'] = {'status': 'warning', 'message': 'not initialized'}
+                # In multi-worker deployments only the lock-owning leader runs
+                # APScheduler. Followers keep a takeover monitor and are healthy.
+                from app.services.app_state import get_state
+                state = get_state(app)
+                if getattr(state, '_scheduler_monitor', None) is not None:
+                    checks['components']['scheduler'] = {
+                        'status': 'ok',
+                        'role': 'follower',
+                        'message': 'scheduler owned by another worker',
+                    }
+                else:
+                    checks['components']['scheduler'] = {
+                        'status': 'warning', 'message': 'not initialized'
+                    }
         except Exception as e:
             errors.append(f'scheduler: {e}')
             checks['components']['scheduler'] = {'status': 'error', 'message': str(e)}

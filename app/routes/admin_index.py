@@ -4,6 +4,7 @@ from app.services.admin_utils import admin_required, render_admin
 from app.services.audit import log_audit
 from sqlalchemy import text, inspect as sa_inspect
 from app import db
+from app.services.tenant import get_current_tenant_id
 
 index_bp = Blueprint('index', __name__)
 
@@ -104,9 +105,11 @@ def drop_index(table_name, index_name):
 
 
 def _create_index_on_table(table_name, column):
-    """Create an index on a table column."""
+    """Create an index on a dynamic table owned by the active tenant."""
     from app import db
+    from app.routes.admin_data import require_tenant_table
 
+    require_tenant_table(table_name)
     index_name = f"idx_{table_name}_{column}"[:63]
     create_sql = f'CREATE INDEX "{index_name}" ON "{table_name}" ("{column}")'
 
@@ -119,9 +122,11 @@ def _create_index_on_table(table_name, column):
 
 
 def _drop_index_on_table(table_name, index_name):
-    """Drop an index from a table."""
+    """Drop an index from a dynamic table owned by the active tenant."""
     from app import db
+    from app.routes.admin_data import require_tenant_table
 
+    require_tenant_table(table_name)
     drop_sql = f'DROP INDEX "{index_name}"'
 
     try:
@@ -133,10 +138,16 @@ def _drop_index_on_table(table_name, index_name):
 
 
 def _get_row_count(table_name):
-    """Get row count for a table."""
+    """Get the active tenant's row count for a registered dynamic table."""
     from app import db
+    from sqlalchemy import func, select
+    from app.routes.admin_data import require_tenant_table
+
     try:
-        result = db.session.execute(text(f'SELECT COUNT(*) FROM "{table_name}"'))
-        return result.scalar()
+        table = require_tenant_table(table_name)
+        stmt = select(func.count()).select_from(table).where(
+            table.c.tenant_id == get_current_tenant_id()
+        )
+        return db.session.execute(stmt).scalar()
     except Exception:
         return 0

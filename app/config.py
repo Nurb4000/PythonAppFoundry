@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +69,23 @@ class Config:
 
     def __init__(self):
         self.SECRET_KEY = _resolve_secret_key()
-        self.SQLALCHEMY_DATABASE_URI = os.environ.get(
+        raw_db_url = os.environ.get(
             'DATABASE_URL',
             f'sqlite:///{BASE_DIR / "data.db"}'
         )
+        try:
+            parsed_db_url = make_url(raw_db_url)
+            # SQLAlchemy 2.x no longer registers the legacy ``postgres``
+            # dialect. Normalize it to the driver we actually package.
+            if parsed_db_url.get_backend_name() == 'postgres':
+                parsed_db_url = parsed_db_url.set(
+                    drivername='postgresql+psycopg2'
+                )
+            self.SQLALCHEMY_DATABASE_URI = parsed_db_url.render_as_string(
+                hide_password=False
+            )
+        except (TypeError, ValueError):
+            self.SQLALCHEMY_DATABASE_URI = raw_db_url
         # Secure cookies by default in production. Plain-HTTP local development
         # opts out via APP_DEBUG=true (or an explicit SESSION_COOKIE_SECURE=false).
         self.SESSION_COOKIE_SECURE = os.environ.get(
@@ -143,7 +157,7 @@ class Config:
         self.DEFAULT_LOCALE = os.environ.get('DEFAULT_LOCALE', 'en').strip().lower()
         self.SUPPORTED_LOCALES = [
             item.strip().lower()
-            for item in os.environ.get('SUPPORTED_LOCALES', 'en,es').split(',')
+            for item in os.environ.get('SUPPORTED_LOCALES', 'en,es,fr').split(',')
             if item.strip()
         ]
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')

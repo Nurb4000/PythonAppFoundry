@@ -35,9 +35,9 @@ def _get_scheduler_info():
 def dashboard():
     import platform as _platform
     import sqlite3 as _sqlite3
-    import flask as _flask
     import time as _time
     from datetime import timedelta
+    from importlib.metadata import version as _package_version
 
     global _dashboard_start_time
     if _dashboard_start_time is None:
@@ -87,26 +87,27 @@ def dashboard():
     # Scheduler jobs info
     scheduler_info = _get_scheduler_info()
 
-    # Table stats
-    from sqlalchemy import inspect as _sa_inspect
-    platform_tables = {'users', 'user_groups', 'groups', 'modules', 'routes',
-                       'scripts', 'forms', 'templates', 'scheduled_tasks', 'triggers',
-                       'settings', 'uploads', 'chat_sessions', 'chat_messages',
-                       'execution_logs', 'module_dependencies', 'module_versions',
-                       'query_reports', 'incoming_emails', 'credentials',
-                       'audit_logs', 'script_executions'}
+    # Table stats: only tenant-owned rows owned by the active tenant are
+    # counted. Global identity/configuration tables are deliberately omitted.
+    from sqlalchemy import func, select
+    from app.models import DynamicTableRegistry
+    from app.services.tenant import get_current_tenant_id
+
+    registered = {row.table_name for row in DynamicTableRegistry.query.all()}
     table_stats = []
-    bind = db.session.get_bind()
-    inspector = _sa_inspect(bind)
-    for db_name in sorted(inspector.get_table_names()):
-        if db_name.startswith('sqlite_') or db_name == 'alembic_version':
+    for name, table in sorted(db.metadata.tables.items()):
+        if 'tenant_id' not in table.c:
             continue
         try:
-            count = db.session.execute(db.text(f'SELECT COUNT(*) FROM "{db_name}"')).scalar()
+            stmt = select(func.count()).select_from(table).where(
+                table.c.tenant_id == get_current_tenant_id()
+            )
+            count = db.session.execute(stmt).scalar()
         except Exception:
             count = 0
-        is_platform = db_name in platform_tables
-        table_stats.append({'name': db_name, 'count': count, 'is_platform': is_platform})
+        table_stats.append({
+            'name': name, 'count': count, 'is_platform': name not in registered,
+        })
 
     total_rows = sum(t['count'] for t in table_stats)
 
@@ -128,7 +129,7 @@ def dashboard():
 
     content = render_template('admin/dashboard/dashboard.html',
                               python_version=_platform.python_version(),
-                              flask_version=_flask.__version__,
+                              flask_version=_package_version('flask'),
                               sqlite_version=_sqlite3.sqlite_version,
                               uptime=uptime_seconds,
                               total_modules=total_modules, enabled_modules=enabled_modules,

@@ -5,8 +5,18 @@ from app.services.audit import log_audit
 from app.services.backup import create_backup
 import os
 import time
+from importlib import import_module
+from sqlalchemy.engine import make_url
 
 db_migration_bp = Blueprint('db_migration', __name__)
+
+
+def _is_postgres_url(url):
+    """Return True for every SQLAlchemy PostgreSQL URL spelling."""
+    try:
+        return make_url(url).get_backend_name() == 'postgresql'
+    except (TypeError, ValueError):
+        return False
 
 
 @db_migration_bp.route('/')
@@ -17,9 +27,10 @@ def migration_page():
     current_db_url = db.engine.url.__str__()
 
     # Get current database info
+    backend = db.engine.url.get_backend_name()
     db_info = {
         'url': current_db_url,
-        'type': 'SQLite' if current_db_url.startswith('sqlite') else 'PostgreSQL',
+        'type': 'SQLite' if backend == 'sqlite' else 'PostgreSQL',
     }
 
     # Check if migration is pending
@@ -74,15 +85,12 @@ def execute_migration():
         flash('No migration target configured. Please start a new migration first.', 'error')
         return redirect(url_for('admin.db_migration.migration_page'))
 
-    # Check if database driver is available
-    if target_db_url.startswith('postgresql://'):
+    # Check the installed driver before any backup or destructive step.
+    if _is_postgres_url(target_db_url):
         try:
-            pass
+            import_module('psycopg2')
         except ImportError:
-            flash(
-                'PostgreSQL driver not found. Install it with: pip install psycopg2-binary',
-                'error'
-            )
+            flash('PostgreSQL driver not found; reinstall the pinned runtime dependencies.', 'error')
             return redirect(url_for('admin.db_migration.migration_page'))
 
     # Create backup before migration
@@ -165,12 +173,14 @@ def cancel_migration():
 
 
 def _validate_db_url(url):
-    """Validate database URL format."""
-    if url.startswith('postgresql://'):
-        # Basic validation for PostgreSQL URLs
-        return True
-    elif url.startswith('sqlite:///'):
-        # SQLite file paths
-        return True
-    else:
+    """Accept normalized SQLite/PostgreSQL URLs supported by SQLAlchemy."""
+    try:
+        parsed = make_url(url)
+        backend = parsed.get_backend_name()
+    except (TypeError, ValueError):
         return False
+    if backend == 'postgresql':
+        return bool(parsed.database)
+    if backend == 'sqlite':
+        return bool(parsed.database)
+    return False

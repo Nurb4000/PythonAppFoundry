@@ -1,10 +1,11 @@
 """Tenant-safe execution of user-authored read-only SQL.
 
 The ORM listener only protects ORM statements.  Saved query reports, the visual
-builder, and ad-hoc SQL are raw SQL, so they need an explicit boundary.  For
-each tenant-owned table we install a temporary view with the active tenant's
-predicate; unqualified table names in the submitted SQL then resolve to those
-views instead of the base tables.  Only read-only statements are accepted.
+builder, and ad-hoc SQL are raw SQL, so they need an explicit boundary.  Every
+known table is shadowed by a temporary view: tenant-owned tables expose only the
+active tenant's rows, while global identity/configuration tables appear empty.
+Unqualified table names therefore cannot reach base tables.  Only read-only
+statements are accepted.
 """
 import logging
 import re
@@ -18,12 +19,6 @@ from app.services.tenant import get_current_tenant_id
 
 logger = logging.getLogger(__name__)
 
-# Global identity/configuration records must remain visible to query authors.
-# TenantMembership is a grant table, not tenant application data.
-_GLOBAL_TABLES = {
-    'tenants', 'tenant_memberships', 'users', 'settings', 'oauth_providers',
-    'alembic_version',
-}
 _SCHEMA_QUALIFIED_RE = re.compile(
     r'\b(?:main|temp|pg_temp|public|information_schema|pg_catalog|sqlite_\w*)\s*\.',
     re.IGNORECASE,
@@ -35,11 +30,8 @@ def _quote(identifier):
     return '"' + str(identifier).replace('"', '""') + '"'
 
 
-def _tenant_tables():
-    return [
-        table for name, table in db.metadata.tables.items()
-        if name not in _GLOBAL_TABLES and 'tenant_id' in table.c
-    ]
+def _known_tables():
+    return list(db.metadata.tables.values())
 
 
 def _base_schema(connection):
@@ -57,9 +49,9 @@ def execute_tenant_sql(sql, params=None, tenant_id=None):
     """Run one read-only SQL statement and return ``(columns, rows)``.
 
     All rows from tenant-owned tables are constrained to ``tenant_id`` even
-    when the submitted SQL omits a tenant predicate.  Global configuration
-    tables remain readable.  Schema-qualified table names are rejected so callers
-    cannot bypass the temporary views.
+    when the submitted SQL omits a tenant predicate.  Global identity and
+    configuration tables appear empty.  Schema-qualified table names are
+    rejected so callers cannot bypass the temporary views.
     """
     cleaned = validate_read_only(sql)
     if _SCHEMA_QUALIFIED_RE.search(cleaned):
@@ -80,13 +72,16 @@ def execute_tenant_sql(sql, params=None, tenant_id=None):
     base_schema = _base_schema(connection)
     created = []
     try:
-        for table in _tenant_tables():
+        for table in _known_tables():
             name = _quote(table.name)
             connection.exec_driver_sql(f'DROP VIEW IF EXISTS {temp_schema}.{name}')
+            if 'tenant_id' in table.c:
+                predicate = f'WHERE tenant_id = {int(tenant_id)}'
+            else:
+                predicate = 'WHERE 1 = 0'
             connection.exec_driver_sql(
                 f'CREATE TEMP VIEW {name} AS '
-                f'SELECT * FROM {_quote(base_schema)}.{name} '
-                f'WHERE tenant_id = {tenant_id}'
+                f'SELECT * FROM {_quote(base_schema)}.{name} {predicate}'
             )
             created.append(table.name)
         token = _active_scope.set((tenant_id, tuple(created)))

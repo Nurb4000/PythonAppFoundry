@@ -113,6 +113,20 @@ class TestConfigIsPerApp:
         assert app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite:///')
         assert 'test.db' in app.config['SQLALCHEMY_DATABASE_URI']
 
+    def test_legacy_postgres_url_uses_packaged_driver(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.setenv(
+            'SECRET_KEY', 'a-strong-test-secret-key-12345'
+        )
+        monkeypatch.setenv(
+            'DATABASE_URL', 'postgres://user:secret@db:5432/appdb'
+        )
+        config = Config()
+        assert config.SQLALCHEMY_DATABASE_URI == (
+            'postgresql+psycopg2://user:secret@db:5432/appdb'
+        )
+
 
 class TestSecureDefaults:
     """S3: weak secrets fail closed; production cookies are secure."""

@@ -345,6 +345,25 @@ class TestSchedulerLifecycle:
         assert component['status'] == 'ok'
         assert component['jobs'] == len(sched.get_jobs())
 
+    def test_healthz_treats_scheduler_follower_as_healthy(
+        self, app, app_context, client, clean_db, monkeypatch
+    ):
+        from app.services.app_state import get_state
+
+        state = get_state(app)
+        monkeypatch.setattr(state, '_scheduler_monitor', object(), raising=False)
+        monkeypatch.setattr('app.services.scheduler.get_scheduler', lambda: None)
+
+        resp = client.get('/healthz')
+        body = resp.get_json()
+        assert resp.status_code == 200
+        assert body['status'] == 'ok'
+        assert body['components']['scheduler'] == {
+            'status': 'ok',
+            'role': 'follower',
+            'message': 'scheduler owned by another worker',
+        }
+
 
 class TestSchedulerLeaderElection:
     """C3: only one Gunicorn worker owns the scheduler."""

@@ -5,8 +5,16 @@ from datetime import datetime, timezone
 from flask import current_app
 from app import db
 from app.models import Upload
+from app.services.tenant import get_current_tenant_id
 
 logger = logging.getLogger(__name__)
+
+
+def _tenant_upload_dir(tenant_id=None):
+    """Return the private storage directory for one tenant's uploads."""
+    tenant_id = get_current_tenant_id() if tenant_id is None else int(tenant_id)
+    return os.path.join(current_app.instance_path, 'uploads', str(tenant_id))
+
 
 # Allowed MIME types for uploads. Extend via ALLOWED_MIME_TYPES env var (comma-separated).
 # Active content is never allowed: uploads are served from the app's own origin,
@@ -150,8 +158,10 @@ def upload_file(file_obj, original_name=None):
     ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
     save_name = secrets.token_hex(12) + ('.' + ext if ext else '')
 
-    # Get upload directory from app config or use default
-    upload_dir = os.path.join(current_app.instance_path, 'uploads')
+    # Physically separate uploads by tenant. The random filename is still
+    # required, but a directory boundary prevents accidental cross-tenant
+    # serving if a record or route is ever mis-scoped.
+    upload_dir = _tenant_upload_dir()
     os.makedirs(upload_dir, exist_ok=True)
 
     # Save file to disk
@@ -176,9 +186,22 @@ def upload_file(file_obj, original_name=None):
 
 
 def get_upload_file_path(upload):
-    """Get the full filesystem path for an Upload record."""
-    upload_dir = os.path.join(current_app.instance_path, 'uploads')
-    return os.path.join(upload_dir, upload.filename)
+    """Get the full filesystem path for an Upload record.
+
+    Legacy rows created before tenant directories existed are still readable
+    from the old shared directory; new rows are always tenant-partitioned.
+    """
+    filename = os.path.basename(upload.filename or '')
+    if not filename:
+        raise ValueError('Upload has no filename')
+    tenant_dir = _tenant_upload_dir(upload.tenant_id or get_current_tenant_id())
+    tenant_path = os.path.join(tenant_dir, filename)
+    if os.path.isfile(tenant_path):
+        return tenant_path
+    legacy_path = os.path.join(current_app.instance_path, 'uploads', filename)
+    if os.path.isfile(legacy_path):
+        return legacy_path
+    return tenant_path
 
 
 def delete_upload_file(upload):

@@ -63,7 +63,7 @@ For the most part the database is fed by XML imports. The original plan was to c
 - **Python Syntax Highlighting** — Script editor now has basic keyword/string/comment highlighting via `python-highlight.js`.
 - **Health Check Enhancement** — `/healthz` now verifies database connectivity, scheduler status, and IMAP configuration.
 - **Configuration Validation** — Startup fails closed when `SECRET_KEY` is missing or a known placeholder (local development can opt out with `APP_DEBUG=true`).
-- **Database Migration** — Migrate between SQLite and PostgreSQL directly from the admin UI at `/__admin/db-migration`. Includes automatic backup, data verification, and audit logging. Requires `psycopg2-binary` for PostgreSQL targets.
+- **Database Migration** — Migrate between SQLite and PostgreSQL directly from the admin UI at `/__admin/db-migration`. Includes automatic backup, data verification, and audit logging. The `psycopg2-binary` driver is included in `requirements.txt`.
 - **Global Search** — Instantly find any entity across the platform at `/__admin/search`. Search modules, routes, scripts, forms, users, groups, tasks, triggers, and settings by name, slug, or description.
 - **Dynamic Table Indexing** — Improve query performance for dynamic tables at `/__admin/indexes`. Add indexes to frequently filtered columns via admin UI or `DynamicModel.get_or_create()` with `indexes` parameter.
 - **Vendored Swagger UI** — OpenAPI/Swagger documentation at `/__api/swagger` uses locally hosted assets (no CDN dependency). Enables air-gapped deployments.
@@ -149,7 +149,7 @@ Visit `http://localhost:5000/` — you'll be redirected to the Setup page to cre
 - `./marketplace` — Module marketplace entries
 - `postgres_data` — PostgreSQL data (named volume)
 
-**Environment variables:** See `.env.docker.example` for all configuration options.
+**Environment variables:** See `.env.docker.example` for all configuration options. For PostgreSQL, set `DATABASE_URL=postgresql://user:password@db:5432/pythonappfoundry` (the `postgresql+psycopg2://` and `postgres://` forms are also accepted). The image includes the PostgreSQL driver, and Alembic always uses the app's `DATABASE_URL` rather than a hard-coded SQLite URL.
 
 ## Requirements
 
@@ -263,7 +263,7 @@ Builtins available: `int`, `str`, `list`, `dict`, `len`, `range`, `enumerate`, `
 
 ### Optional Dependencies
 
-- **PostgreSQL** — Use `psycopg2-binary` for production deployments (`pip install psycopg2-binary`)
+- **PostgreSQL** — Supported out of the box through the pinned `psycopg2-binary` dependency; set `DATABASE_URL` accordingly
 - **llama.cpp** — For local AI module generation (see Docker deployment)
 - **OpenAI API** — For cloud-based AI module generation (configured in Admin → Settings)
 

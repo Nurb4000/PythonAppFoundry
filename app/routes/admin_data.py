@@ -40,6 +40,18 @@ def _tenant_count(table):
     return db.session.execute(stmt).scalar()
 
 
+def require_tenant_table(table_name):
+    """Return a metadata table owned by the active tenant, or abort with 404."""
+    from flask import abort
+
+    table = db.metadata.tables.get(table_name)
+    if table is None or not _is_tenant_table(table):
+        abort(404)
+    if not DynamicTableRegistry.query.filter_by(table_name=table_name).first():
+        abort(404)
+    return table
+
+
 @data_bp.route('/')
 @admin_required
 def list_tables():

@@ -1,7 +1,8 @@
 """P3: locale selection, catalog fallback, and shared-layout accessibility."""
+import json
 from pathlib import Path
 
-from app.services.i18n import normalize_locale, text
+from app.services.i18n import CATALOG_DIR, normalize_locale, text
 
 
 class TestI18n:
@@ -45,6 +46,22 @@ class TestI18n:
             )
             assert text('Not translated {name}', name='X') == 'Not translated X'
             assert text('Broken {name}', other='X') == 'Broken {name}'
+
+    def test_all_catalogs_have_key_parity(self):
+        catalogs = {
+            path.stem: json.loads(path.read_text(encoding='utf-8'))
+            for path in CATALOG_DIR.glob('*.json')
+        }
+        assert {'en', 'es', 'fr'} <= set(catalogs)
+        english_keys = set(catalogs['en'])
+        for locale, catalog in catalogs.items():
+            assert set(catalog) == english_keys, f'{locale} catalog is out of sync'
+            assert all(isinstance(value, str) and value for value in catalog.values())
+
+    def test_french_locale_is_selectable_and_translates_shell_text(self, client):
+        body = client.get('/__auth/login?lang=fr').get_data(as_text=True)
+        assert '<html lang="fr" dir="ltr">' in body
+        assert 'Se connecter' in body
 
 
 class TestAccessibility:

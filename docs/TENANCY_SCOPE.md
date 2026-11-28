@@ -37,10 +37,15 @@ every request; forged session or form values are rejected with `403`.
 ### Implementation status
 
 The boundary is covered by `tests/test_tenant_routing.py`, including ORM
-scoping, raw SQL, admin data access, membership-bound roles, API keys, and
-webhook resolution. Raw SQL executes through temporary views with the active
-tenant predicate; background jobs fan out over active tenants; and public
-webhooks must resolve to exactly one authorized tenant. See
-`docs/PHASE_2_ENHANCEMENTS.md` for the verification log. Until the F2 item is
-marked Done, do not treat the installation as safe for mutually untrusted
-organizations.
+scoping, raw SQL, admin data access, membership-bound roles, API keys, webhook
+resolution, and per-tenant upload storage. Tenant SQL shadows every known table
+with a temporary view: tenant-owned tables expose only the active tenant's rows,
+and global identity/configuration tables appear empty. Dynamic-table browser,
+index, and dashboard counts are tenant-scoped. Background jobs fan out over
+active tenants, and public webhooks must resolve to exactly one authorized
+tenant. See `docs/PHASE_2_ENHANCEMENTS.md` for the verification log.
+
+Remaining intentional limits: one global user identity is shared across
+memberships; platform administration (users, tenants, global settings, OAuth,
+backups, migration) requires the global `admin` role; and raw SQL cannot read
+global tables or schema-qualified names.

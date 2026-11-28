@@ -24,7 +24,7 @@ security-relevant (notably F3 group restrictions).
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
-| F2 | Persistent tenants with row-level data isolation | In progress | `feat: add persistent tenant isolation foundation` |
+| F2 | Persistent tenants with row-level data isolation | Done | `feat: add persistent tenant isolation foundation` + follow-up hardening commits |
 | P3 | i18n framework and shared-layout a11y baseline | Done | `feat: add i18n framework and accessibility baseline` |
 
 ## Verification log
@@ -89,6 +89,12 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m flake8 app tests --count` (F2 isolation foundation) | 0 |
 | 2026-11-28 | `python -m pytest -q` (F2 raw SQL/webhook/scheduler pass) | 355 passed, 5 third-party warnings |
 | 2026-11-28 | `python -m flake8 app tests --count` (F2 raw SQL/webhook/scheduler pass) | 0 |
+| 2026-11-28 | `python -m pytest -q tests/test_tenant_routing.py tests/test_phase1_hardening.py` (upload/health follow-up) | 61 passed |
+| 2026-11-28 | `python -m pytest -q` (final tenancy/i18n/packaging hardening) | 363 passed |
+| 2026-11-28 | `python -m flake8 app tests --count` and CI correctness selections (final hardening) | 0 |
+| 2026-11-28 | Docker/Python 3.11 `compileall -q app tests run.py` (final hardening) | OK |
+| 2026-11-28 | `python -m coverage run --source=app -m pytest -q` (final hardening) | app coverage 55%; CI floor 45% |
+| 2026-11-28 | Rebuilt image + fresh-container runtime smoke after `tenant_isolation` | revision `tenant_isolation`; 35 tables; setup/login/admin/API/anonymous-401/healthcheck all passed; Docker `healthy` |
 
 ## Operational notes
 
@@ -163,40 +169,41 @@ _Updated after each commit with commands and results._
   context instead of empty globals; claims are atomic and stale `retrying`
   claims are reclaimed after `DLQ_RETRY_CLAIM_TIMEOUT_SECONDS` (default 300),
   with `DLQ_MAX_RETRIES` (default 5) preventing endless retries.
-- F2 is being upgraded from the honest routing-label scaffold to real data
-  isolation. The foundation adds persisted tenants/memberships, a tenant-owned
-  column on every application table, automatic ORM scoping/stamping, explicit
-  `unscoped_query()` for credential/platform lookups, tenant-bound API keys,
-  tenant-scoped rate counters, tenant CRUD/switching admin pages, and the
-  `tenant_isolation` migration that backfills legacy rows into the default
-  tenant. `docs/TENANCY_SCOPE.md` records the architecture and current limits.
-  Raw SQL and dynamic/admin paths are still being brought under the same
-  boundary. The data browser now hides global tables and scopes all reads and
-  writes to the active tenant, and admin decorators derive permissions from the
-  active membership while tenant management stays platform-admin-only. Dynamic
-  tables carry `tenant_id` and only registered tables can be dropped. Raw SQL
-  (saved reports, ad-hoc builder SQL, and scheduled report SQL) now runs through
-  tenant-scoped temporary views, so unqualified reads cannot cross tenants.
-  Scheduler jobs and maintenance fan out over active tenants, and public
-  webhooks resolve to exactly one authorized tenant instead of defaulting to
-  tenant 1. Global identity/settings/backup/OAuth/migration administration is
-  platform-admin-only. Multi-tenant production use is not supported until this
-  item is marked Done.
+- F2 replaces the honest routing-label scaffold with real data isolation.
+  Persisted tenants/memberships, a tenant-owned column on every application
+  table, automatic ORM scoping/stamping, explicit `unscoped_query()` for
+  platform lookups, tenant-bound API keys, tenant-scoped rate counters, tenant
+  CRUD/switching admin pages, and the `tenant_isolation` migration backfill are
+  all active. The data browser hides global tables and scopes all reads/writes;
+  admin decorators derive permissions from the active membership while tenant
+  management stays platform-admin-only. Dynamic tables carry `tenant_id`; only
+  registered tables can be dropped, indexed, or counted. Raw SQL (saved
+  reports, ad-hoc builder SQL, and scheduled report SQL) runs through temporary
+  views: tenant-owned tables expose only the active tenant and global
+  identity/configuration tables appear empty. Scheduler jobs and maintenance
+  fan out over active tenants; public webhooks must resolve to exactly one
+  authorized tenant; uploads are stored under `uploads/<tenant-id>/`. Global
+  identity/settings/backup/OAuth/migration administration is platform-admin-only.
+  `docs/TENANCY_SCOPE.md` records the architecture and intentional limits.
 - P3 adds a dependency-free i18n framework: JSON catalogs in
   `app/translations`, `?lang=` plus session and `Accept-Language` selection,
   and key-text fallback. `DEFAULT_LOCALE`/`SUPPORTED_LOCALES` configure it;
   locales are normalized before any file access. The admin bar, auth screens,
-  and shared shells are translated (English/Spanish), while DB-authored module
-  templates remain in their authored language. All full-page templates now
-  carry `lang`/`dir`, a skip link before navigation, a `<main>` landmark, and
-  `static/a11y.css` (focus rings, contrast, labels, status roles, reduced
-  motion). See `docs/I18N_A11Y.md` for the exact scope and limits.
+  and shared shells are translated (English/Spanish/French), while DB-authored
+  module templates remain in their authored language. Catalog key parity and
+  fallback are covered by tests. All full-page templates now carry `lang`/`dir`,
+  a skip link before navigation, a `<main>` landmark, and `static/a11y.css`
+  (focus rings, contrast, labels, status roles, reduced motion). See
+  `docs/I18N_A11Y.md` for the exact scope and limits.
 - Docker deployment was validated from a rebuilt image, not just a build. That
   surfaced and fixed four real deployment defects: an f-string split that only
   Python 3.12+ parsed, a missing `requests` runtime pin, a `chardet` version
   that `requests` rejected, and Compose defaults that used a doubled
-  `instance/` SQLite path and Secure cookies over plain HTTP. The final
-  container started on an empty SQLite database, applied Alembic to
-  `f8_delivery_guarantees`, created 33 tables, completed setup/login, served
-  admin and API pages, denied anonymous API access, and reached Docker's
-  `healthy` state.
+  `instance/` SQLite path and Secure cookies over plain HTTP. A subsequent
+  tenancy re-validation rebuilt the image and started it on an empty SQLite
+  database, applied Alembic through `tenant_isolation`, created 35 tables,
+  completed setup/login, served admin and API pages, denied anonymous API
+  access, reported `/healthz` `ok` from both scheduler leaders and followers,
+  and reached Docker's `healthy` state. The health check no longer marks a
+  scheduler-follower worker as degraded; followers keep a takeover monitor and
+  the elected leader owns APScheduler.

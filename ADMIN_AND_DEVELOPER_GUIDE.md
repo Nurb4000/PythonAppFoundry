@@ -212,8 +212,8 @@ Manage files (images, PDFs, documents, etc.) for use in your pages.
 
 **Usage:**
 1. Upload files via the admin UI or user-facing forms
-2. Files are stored in `instance/uploads/` with random filenames for security
-3. Accessible at `/uploads/<filename>` from any page
+2. Files are stored in `instance/uploads/<tenant-id>/` with random filenames for security; legacy files in the old shared directory remain readable
+3. Accessible at `/uploads/<filename>` only when the current tenant owns the corresponding record
 4. Use in HTML: `<img src="/uploads/photo.jpg">` or `<a href="/uploads/report.pdf">`
 
 **User Form Integration:**
@@ -388,13 +388,11 @@ LLM settings are now configured in the GUI instead of `.env`.
 
 SQLite is fine for development and single-user use, but for production with multiple users you'll want PostgreSQL.
 
-### 1. Install the PostgreSQL driver
+### 1. Install dependencies
 
-```bash
-pip install psycopg2-binary
-```
-
-(Use `psycopg2` instead of `psycopg2-binary` if you have the system libpq library installed.)
+`psycopg2-binary` is pinned in `requirements.txt`, so a normal
+`pip install -r requirements.txt` or Docker build already includes the driver.
+(Use `psycopg2` instead only if you maintain a custom image with system libpq.)
 
 ### 2. Create the PostgreSQL database
 
@@ -415,7 +413,9 @@ DATABASE_URL=postgresql://appfoundry:your-password@localhost:5432/pythonappfound
 ### 4. Migrate your data (two options)
 
 **Option A — Fresh start** (simplest, no existing data):
-Just change `DATABASE_URL` and restart. The platform creates all tables on startup automatically via `db.create_all()`.
+Change `DATABASE_URL` and restart. Startup applies Alembic migrations from an
+empty database under `instance/migration.lock`, so only one process migrates at
+a time.
 
 **Option B — Migrate existing SQLite data**:
 ```bash
@@ -436,7 +436,7 @@ psql -U appfoundry -d pythonappfoundry -f data_dump.sql
 
 - **DynamicModel tables** (tables created by modules at runtime) are also recreated on startup — the Data Browser lets you verify they exist after migration.
 - **Sequences and auto-increment**: SQLite's `AUTOINCREMENT` and PostgreSQL's `SERIAL` / `IDENTITY` differ. After migration, check that auto-incrementing IDs work by adding a test row in the Data Browser.
-- **No Flask-Migrate needed**: The platform uses `db.create_all()` on every startup, so as long as your database URL points to PostgreSQL, all platform tables are created automatically. Schema changes to existing platform tables use raw `ALTER TABLE` in `app/__init__.py` — these run on PostgreSQL as well.
+- **Alembic owns platform schema**: Startup never calls `db.create_all()`. Fresh databases are migrated to head; legacy databases are stamped at the previous head and then upgraded so tenant backfills run. `migrations/alembic.ini` has no hard-coded database — Flask-Migrate always uses the running app's `DATABASE_URL`.
 
 ## Credentials (Encrypted Secrets)
 
@@ -1186,23 +1186,25 @@ Logs include: timestamp, level, logger name, message, module, function, line num
 
 ## Multi-Tenant Support
 
-Basic multi-tenant isolation is available:
+Tenants are persisted database records, not in-memory routing labels. Each user
+has global identity credentials plus one or more active `TenantMembership`
+records. The active tenant is selected in `before_request` from the session,
+subdomain (`acme.example.com`), or path prefix (`/acme/...`), and the session
+must have a membership in that tenant.
 
-- **Subdomain-based:** Configure tenants by subdomain (e.g., `acme.example.com`)
-- **Path-based:** Configure tenants by path prefix (e.g., `/acme/...`)
-- **Tenant selector:** Added as a before_request hook in `app/__init__.py`
+All application tables carry `tenant_id`. ORM reads and writes are scoped
+automatically; raw SQL used by saved reports, the query builder, and scheduled
+reports runs through temporary views that expose only the active tenant's rows.
+Global identity/configuration tables are hidden from tenant SQL. Uploads are
+stored under `instance/uploads/<tenant-id>/`. Scheduled jobs, mail polling, and
+delivery maintenance fan out over active tenants. Public webhook slugs must
+resolve to exactly one authorized tenant; ambiguous slugs are rejected.
 
-To add a tenant:
-```python
-from app.services.tenant import _tenants, Tenant
-
-_tenants['acme'] = Tenant(
-    id=2,
-    name='Acme Corp',
-    slug='acme',
-    config={'subdomain': 'acme', 'path_prefix': 'acme'}
-)
-```
+To create a tenant, use the platform-admin-only **Tenants** page at
+`/__admin/tenants/`, or `app.services.tenant.create_tenant(...)`. Platform-level
+administration (users, tenants, settings, OAuth, backups, migration) requires
+the global `admin` role; tenant administration uses the active membership's
+role. See `docs/TENANCY_SCOPE.md` for the full boundary and caveats.
 
 ## Health Check Endpoint
 
@@ -1211,14 +1213,23 @@ The `/healthz` endpoint now provides detailed health information:
 ```json
 {
   "status": "ok",
-  "database": "connected",
-  "scheduler": "running (5 jobs)",
-  "imap": "configured",
+  "components": {
+    "database": {"status": "ok"},
+    "scheduler": {"status": "ok", "jobs": 5},
+    "imap": {"status": "ok", "configured": false},
+    "async_executor": {"status": "ok", "pending_tasks": 0, "max_workers": 2},
+    "dead_letter_queue": {"status": "ok", "count": 0},
+    "credential_store": {"status": "ok"},
+    "filesystem": {"status": "ok"}
+  },
   "uptime_seconds": 3600.5
 }
 ```
 
-Returns HTTP 503 if any checks fail.
+Returns HTTP 503 if any component reports `error`. On multi-worker deployments
+a non-leader Gunicorn worker reports the scheduler as `ok` with
+`"role": "follower"`; the elected leader reports `ok` with its job count.
+Neither state makes the endpoint unhealthy.
 
 ## Docker Deployment
 
