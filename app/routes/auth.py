@@ -29,10 +29,15 @@ def register():
         limited, remaining = _rate_limiter.is_rate_limited(f'register:{client_ip}')
         if limited:
             log_event('register_rejected', 'auth', details='reason=rate_limited')
-            return render_template('auth/register.html',
-                                   error=f'Too many registration attempts. Please try again in {
-                                       int(remaining)} seconds.',
-                                   success=None)
+            retry_seconds = int(remaining)
+            return render_template(
+                'auth/register.html',
+                error=(
+                    f'Too many registration attempts. '
+                    f'Please try again in {retry_seconds} seconds.'
+                ),
+                success=None,
+            )
 
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
