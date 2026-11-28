@@ -2,45 +2,42 @@
 
 ## Decision
 
-PythonAppFoundry is **single-tenant**. The existing “multi-tenant support” is
-retained only as a **tenant routing label**: `app/services/tenant.py` recognizes
-a subdomain or path prefix and exposes a `Tenant` object on `flask.g`.
+PythonAppFoundry now uses **persisted tenants as real data boundaries**. A
+tenant is a database row (`tenants`) with explicit active memberships
+(`tenant_memberships`). The old routing-label-only behaviour has been removed.
 
-It does **not** provide tenant isolation:
+### Architecture
 
-- there is no persisted `Tenant` model and no `tenant_id` column on any table;
-- no query is scoped by tenant, so every caller sees every module, script,
-  route, credential, execution log, and dynamic row;
-- authentication and authorization are global — a user or API key is not bound
-  to a tenant;
-- credentials, uploads, backups, and scheduler state are shared;
-- `tenant_required` (now `tenant_route_required`) only checks that a routing
-  label exists. It is not an access-control boundary.
+- `Tenant` and `TenantMembership` are platform records; `User` and `Setting` are
+  global identity/configuration records. Every other application table carries
+  a non-null `tenant_id` foreign key.
+- `app/services/tenant.py` sets the active tenant from the authenticated
+  principal (session membership or API-key membership). Subdomains and path
+  prefixes only *select* an already-authorized tenant; they never grant access.
+- A SQLAlchemy `do_orm_execute` listener adds `tenant_id = <active>` to every
+  ORM statement for tenant-owned models. A `before_flush` listener stamps new
+  rows with the active tenant. Credential/platform lookups must opt out
+  explicitly with `unscoped_query()`.
+- `tenant_context(tenant_id)` provides an auditable boundary for background
+  jobs and migrations; `teardown_request` clears request state.
+- API keys are validated globally but bound to the key owner's active
+  membership before any application data is read. Rate-limit counters are
+  tenant-scoped as well.
+- Migration `tenant_isolation` creates the tenant tables, backfills every
+  legacy row into tenant 1, converts single-column uniques into composite
+  per-tenant uniques, and grants existing users a default membership.
 
-Do not deploy this feature for multiple untrusted organizations on the
-assumption that their data is separated. It is not.
+### Admin controls
 
-## Why this decision
+Global admins create/edit tenants and memberships under `/__admin/tenants`.
+Every authenticated user can switch to another tenant they actively belong to
+via the tenant selector in the admin bar. The server revalidates membership on
+every request; forged session or form values are rejected with `403`.
 
-True isolation requires a tenant model and migration/backfill, a `tenant_id` on
-every application table, tenant-scoped queries and relationships, per-tenant
-auth/API keys/credentials, upload and backup segregation, scheduler ownership,
-and tests proving cross-tenant access is impossible. That is a substantial
-redesign of every data path, not a configuration flag. Honest relabeling avoids
-a dangerous security claim while preserving the routing hook for a future
-implementation.
+### Implementation status
 
-## What would be required for real tenancy
-
-1. Persisted tenants with stable IDs and a default/public tenant.
-2. `tenant_id` foreign keys on users, modules, scripts, forms, templates,
-   routes, tasks, triggers, query reports, credentials, API keys, execution
-   logs, audit logs, dynamic tables, and uploads.
-3. A request-scoped tenant set during authentication (not inferred from an
-   untrusted subdomain alone) and enforced in every read/write path.
-4. Per-tenant credential encryption boundaries and object-storage prefixes.
-5. Cross-tenant regression tests for every model and endpoint, including
-   exports, bundles, backups, scheduler tasks, and webhooks.
-
-Until those items exist, treat all data in an installation as belonging to one
-trust domain.
+The foundation is in place and covered by `tests/test_tenant_routing.py`.
+Raw SQL and dynamic/admin paths are being migrated to the same boundary; see
+`docs/PHASE_2_ENHANCEMENTS.md` for the verification log. Until that work is
+marked complete, do not treat the installation as safe for mutually untrusted
+organizations.

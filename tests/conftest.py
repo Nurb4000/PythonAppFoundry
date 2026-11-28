@@ -60,6 +60,16 @@ def _clear_rate_limit_attempts(app):
         _db.session.commit()
 
 
+@pytest.fixture(autouse=True)
+def _reset_tenant_state(app):
+    """Prevent tenant and session state from leaking between tests."""
+    yield
+    from app.services.tenant import reset_tenant_context
+    reset_tenant_context()
+    with app.app_context():
+        _db.session.remove()
+
+
 @pytest.fixture
 def clean_db(app):
     """Drop and recreate all tables before the test."""
@@ -96,6 +106,14 @@ def clean_db(app):
         _db.session.query(Module).delete()
         _db.session.query(Group).delete()
         _db.session.query(User).delete()
+        # Association/global identity rows are not ORM-cleaned by deleting the
+        # parent objects, and would otherwise leak between tests.
+        _db.session.execute(_db.text('DELETE FROM user_groups'))
+        _db.session.execute(_db.text('DELETE FROM tenant_memberships'))
+        _db.session.execute(_db.text('DELETE FROM api_keys'))
+        _db.session.execute(_db.text('DELETE FROM api_logs'))
+        _db.session.execute(_db.text('DELETE FROM oauth_tokens'))
+        _db.session.execute(_db.text('DELETE FROM rate_limit_attempts'))
         _db.session.commit()
 
 

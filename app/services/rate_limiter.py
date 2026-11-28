@@ -40,14 +40,17 @@ def atomic_check_and_record(key, windows, commit=True):
     ``windows`` is a sequence of ``(seconds, max_attempts)`` pairs. A zero
     ``max_attempts`` means unlimited. The count-and-insert happens in a single
     SQL statement so concurrent workers cannot all observe a free slot and
-    then insert (Phase 1, C9).
+    then insert (Phase 1, C9). Counters are scoped to the active tenant so one
+    organization cannot exhaust another organization's budget (F2).
 
     Returns ``(limited, remaining_seconds)``. Raises on database errors so
     callers can decide whether to fail closed or use a fallback.
     """
     from app import db as _db
+    from app.services.tenant import get_current_tenant_id
 
     now = time.time()
+    tenant_id = get_current_tenant_id()
     session = _db.session
     try:
         _serialize_key(session, key)
@@ -58,24 +61,26 @@ def atomic_check_and_record(key, windows, commit=True):
             keep_for = max(seconds for seconds, _ in windows)
             session.execute(
                 text('DELETE FROM rate_limit_attempts '
-                     'WHERE key = :key AND timestamp <= :cutoff'),
-                {'key': key, 'cutoff': now - keep_for},
+                     'WHERE key = :key AND tenant_id = :tenant_id '
+                     'AND timestamp <= :cutoff'),
+                {'key': key, 'tenant_id': tenant_id, 'cutoff': now - keep_for},
             )
 
         clauses = []
-        params = {'key': key, 'now': now}
+        params = {'key': key, 'now': now, 'tenant_id': tenant_id}
         for index, (seconds, maximum) in enumerate(windows):
             clauses.append(
                 f'(SELECT COUNT(*) FROM rate_limit_attempts '
-                f'WHERE key = :key AND timestamp > :cutoff_{index}) < :max_{index}'
+                f'WHERE key = :key AND tenant_id = :tenant_id '
+                f'AND timestamp > :cutoff_{index}) < :max_{index}'
             )
             params[f'cutoff_{index}'] = now - seconds
             params[f'max_{index}'] = maximum
         where_clause = ' AND '.join(clauses) if clauses else '1=1'
 
         result = session.execute(
-            text(f'INSERT INTO rate_limit_attempts (key, timestamp) '
-                 f'SELECT :key, :now WHERE {where_clause}'),
+            text(f'INSERT INTO rate_limit_attempts (key, timestamp, tenant_id) '
+                 f'SELECT :key, :now, :tenant_id WHERE {where_clause}'),
             params,
         )
         if result.rowcount:
@@ -88,14 +93,16 @@ def atomic_check_and_record(key, windows, commit=True):
         for seconds, maximum in windows:
             count = session.execute(
                 text('SELECT COUNT(*) FROM rate_limit_attempts '
-                     'WHERE key = :key AND timestamp > :cutoff'),
-                {'key': key, 'cutoff': now - seconds},
+                     'WHERE key = :key AND tenant_id = :tenant_id '
+                     'AND timestamp > :cutoff'),
+                {'key': key, 'tenant_id': tenant_id, 'cutoff': now - seconds},
             ).scalar()
             if count >= maximum:
                 oldest = session.execute(
                     text('SELECT MIN(timestamp) FROM rate_limit_attempts '
-                         'WHERE key = :key AND timestamp > :cutoff'),
-                    {'key': key, 'cutoff': now - seconds},
+                         'WHERE key = :key AND tenant_id = :tenant_id '
+                         'AND timestamp > :cutoff'),
+                    {'key': key, 'tenant_id': tenant_id, 'cutoff': now - seconds},
                 ).scalar()
                 remaining = max(remaining, seconds - (now - oldest) if oldest else seconds)
         if commit:
@@ -178,9 +185,11 @@ class SimpleRateLimiter:
         try:
             from app import db as _db
             from sqlalchemy import text
+            from app.services.tenant import get_current_tenant_id
             _db.session.execute(
-                text('DELETE FROM rate_limit_attempts WHERE key = :key'),
-                {'key': key},
+                text('DELETE FROM rate_limit_attempts '
+                     'WHERE key = :key AND tenant_id = :tenant_id'),
+                {'key': key, 'tenant_id': get_current_tenant_id()},
             )
             _db.session.commit()
         except Exception as e:
@@ -218,10 +227,16 @@ class WebhookRateLimiter:
             ])
             if limited:
                 now = time.time()
+                from app.services.tenant import get_current_tenant_id
                 minute_count = _db.session.execute(
                     text('SELECT COUNT(*) FROM rate_limit_attempts '
-                         'WHERE key = :key AND timestamp > :cutoff'),
-                    {'key': key, 'cutoff': now - 60},
+                         'WHERE key = :key AND tenant_id = :tenant_id '
+                         'AND timestamp > :cutoff'),
+                    {
+                        'key': key,
+                        'tenant_id': get_current_tenant_id(),
+                        'cutoff': now - 60,
+                    },
                 ).scalar()
                 if minute_count >= self.max_per_minute:
                     return True, 'Too many webhook calls per minute. Try again later.'

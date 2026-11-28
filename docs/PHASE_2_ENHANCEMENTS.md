@@ -24,7 +24,7 @@ security-relevant (notably F3 group restrictions).
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
-| F2 | Multi-tenancy decision (honest relabel: routing scaffold only) | Done | `docs: state tenancy scope honestly and add routing tests` |
+| F2 | Persistent tenants with row-level data isolation | In progress | `feat: add persistent tenant isolation foundation` |
 | P3 | i18n framework and shared-layout a11y baseline | Done | `feat: add i18n framework and accessibility baseline` |
 
 ## Verification log
@@ -85,6 +85,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m flake8 app tests --count` (final) | 0 |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` and CI correctness selection (final) | 0 |
 | 2026-11-28 | `python -m coverage run --source=app -m pytest -q` (final) | app coverage 52%; CI floor 45% |
+| 2026-11-28 | `python -m pytest -q` (F2 isolation foundation) | 351 passed, 5 third-party warnings |
+| 2026-11-28 | `python -m flake8 app tests --count` (F2 isolation foundation) | 0 |
 
 ## Operational notes
 
@@ -159,13 +161,16 @@ _Updated after each commit with commands and results._
   context instead of empty globals; claims are atomic and stale `retrying`
   claims are reclaimed after `DLQ_RETRY_CLAIM_TIMEOUT_SECONDS` (default 300),
   with `DLQ_MAX_RETRIES` (default 5) preventing endless retries.
-- F2 chose honest relabeling over an XL isolation redesign. `tenant.py` is now
-  documented as a routing-label scaffold: subdomain/path selection sets a
-  display context, but there are no `tenant_id` columns, scoped queries, or
-  per-tenant auth/storage. README claims and the tenant decorator docstring
-  were corrected, and `docs/TENANCY_SCOPE.md` records the decision and the work
-  true isolation would require. Do not deploy multiple untrusted organizations
-  against one installation expecting separation.
+- F2 is being upgraded from the honest routing-label scaffold to real data
+  isolation. The foundation adds persisted tenants/memberships, a tenant-owned
+  column on every application table, automatic ORM scoping/stamping, explicit
+  `unscoped_query()` for credential/platform lookups, tenant-bound API keys,
+  tenant-scoped rate counters, tenant CRUD/switching admin pages, and the
+  `tenant_isolation` migration that backfills legacy rows into the default
+  tenant. `docs/TENANCY_SCOPE.md` records the architecture and current limits.
+  Raw SQL and dynamic/admin paths are still being brought under the same
+  boundary; multi-tenant production use is not supported until this item is
+  marked Done.
 - P3 adds a dependency-free i18n framework: JSON catalogs in
   `app/translations`, `?lang=` plus session and `Accept-Language` selection,
   and key-text fallback. `DEFAULT_LOCALE`/`SUPPORTED_LOCALES` configure it;

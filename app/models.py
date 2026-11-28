@@ -14,6 +14,21 @@ _dynamic_models = {}
 _dynamic_base = declarative_base()
 
 
+def tenant_column():
+    """Return a foreign key column owned by the active tenant.
+
+    The default is resolved at flush time so tenant-scoped rows created by
+    requests, schedulers, and import jobs are stamped from trusted application
+    context rather than from user input.
+    """
+    from app.services.tenant import get_current_tenant_id
+
+    return db.Column(
+        'tenant_id', db.Integer, db.ForeignKey('tenants.id'), nullable=False,
+        index=True, default=get_current_tenant_id,
+    )
+
+
 def _get_dynamic_state():
     """Return per-app dynamic model state. In single-app mode returns globals."""
     return _dynamic_models, _dynamic_base
@@ -210,6 +225,46 @@ def _ensure_indexes(engine, table_name, index_columns):
         db.session.rollback()
 
 
+class Tenant(db.Model):
+    """A persistent tenant that owns an isolated slice of platform data."""
+    __tablename__ = 'tenants'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False)
+    slug = db.Column(db.String(100), nullable=False, unique=True)
+    subdomain = db.Column(db.String(100), unique=True, nullable=True)
+    path_prefix = db.Column(db.String(100), unique=True, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    memberships = db.relationship(
+        'TenantMembership', backref='tenant', cascade='all, delete-orphan', lazy='dynamic'
+    )
+
+    def __repr__(self):
+        return f'<Tenant {self.name} ({self.slug})>'
+
+
+class TenantMembership(db.Model):
+    """Associates a global user identity with a tenant and role."""
+    __tablename__ = 'tenant_memberships'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'tenant_id', name='uq_membership_user_tenant'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey('tenants.id'), nullable=False, index=True)
+    role = db.Column(db.String(20), default='user', nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    user = db.relationship('User', backref=db.backref('tenant_memberships', lazy='dynamic'))
+
+    def __repr__(self):
+        return f'<TenantMembership user={self.user_id} tenant={self.tenant_id} role={self.role}>'
+
+
 class User(UserMixin, db.Model):
     __tablename__ = 'users'
 
@@ -226,17 +281,27 @@ class User(UserMixin, db.Model):
         return f'<User {self.username}>'
 
 
-user_groups = db.Table('user_groups',
-                       db.Column('user_id', db.Integer, db.ForeignKey('users.id'), primary_key=True),
-                       db.Column('group_id', db.Integer, db.ForeignKey('groups.id'), primary_key=True),
-                       )
+user_groups = db.Table(
+    'user_groups',
+    db.Column('user_id', db.Integer, db.ForeignKey('users.id'), primary_key=True),
+    db.Column('group_id', db.Integer, db.ForeignKey('groups.id'), primary_key=True),
+    # SQLAlchemy relationship secondary inserts do not carry ORM objects, so a
+    # Python-side default is the reliable way to stamp the association with the
+    # active tenant. The before_flush hook cannot see these Core inserts.
+    tenant_column(),
+)
 
 
 class Group(db.Model):
     __tablename__ = 'groups'
 
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), unique=True, nullable=False)
+    tenant_id = tenant_column()
+    name = db.Column(db.String(100), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('tenant_id', 'name', name='uq_group_tenant_name'),
+    )
     description = db.Column(db.Text, default='')
 
     users = db.relationship('User', secondary=user_groups, back_populates='groups')
@@ -249,8 +314,13 @@ class Module(db.Model):
     __tablename__ = 'modules'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     name = db.Column(db.String(200), nullable=False)
-    slug = db.Column(db.String(200), unique=True, nullable=False)
+    slug = db.Column(db.String(200), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('tenant_id', 'slug', name='uq_module_tenant_slug'),
+    )
     description = db.Column(db.Text, default='')
     version = db.Column(db.String(20), default='1.0.0')
     author = db.Column(db.String(100), default='')
@@ -271,6 +341,7 @@ class ModuleVersion(db.Model):
     __tablename__ = 'module_versions'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     version_number = db.Column(db.String(50), nullable=False)
     snapshot_xml = db.Column(db.Text, nullable=False)
@@ -290,6 +361,7 @@ class ModuleDependency(db.Model):
     __tablename__ = 'module_dependencies'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     source_module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     target_module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     # route_reference, script_reference, form_reference
@@ -310,6 +382,7 @@ class Route(db.Model):
     __tablename__ = 'routes'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     slug = db.Column(db.String(500), nullable=False)
     methods = db.Column(db.String(100), default='GET')
@@ -333,6 +406,7 @@ class Script(db.Model):
     __tablename__ = 'scripts'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     language = db.Column(db.String(20), default='python')
@@ -352,6 +426,7 @@ class Form(db.Model):
     __tablename__ = 'forms'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     schema_json = db.Column(db.Text, nullable=False)
@@ -367,6 +442,7 @@ class Template(db.Model):
     __tablename__ = 'templates'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     body = db.Column(db.Text, nullable=False)
@@ -386,6 +462,7 @@ class ScheduledTask(db.Model):
     __tablename__ = 'scheduled_tasks'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     script_id = db.Column(db.Integer, db.ForeignKey('scripts.id'), nullable=True)
@@ -405,6 +482,7 @@ class Trigger(db.Model):
     __tablename__ = 'triggers'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     event_type = db.Column(db.String(50), nullable=False)
@@ -428,6 +506,7 @@ class ChatSession(db.Model):
     __tablename__ = 'chat_sessions'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     user_id = db.Column(db.Integer, ForeignKey('users.id'), nullable=False)
     title = db.Column(db.String(200), default='New Module')
     status = db.Column(db.String(20), default='active')
@@ -447,6 +526,7 @@ class ChatMessage(db.Model):
     __tablename__ = 'chat_messages'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     session_id = db.Column(db.Integer, ForeignKey('chat_sessions.id'), nullable=False)
     role = db.Column(db.String(20), nullable=False)
     content = db.Column(db.Text, nullable=False)
@@ -460,6 +540,7 @@ class Upload(db.Model):
     __tablename__ = 'uploads'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     filename = db.Column(db.String(500), nullable=False)
     original_name = db.Column(db.String(500), nullable=False)
     mime_type = db.Column(db.String(100), nullable=False)
@@ -496,6 +577,7 @@ class QueryReport(db.Model):
     __tablename__ = 'query_reports'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False)
     name = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, default='')
@@ -522,6 +604,7 @@ class ExecutionLog(db.Model):
     __tablename__ = 'execution_logs'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     source_type = db.Column(db.String(20), nullable=False)
     source_name = db.Column(db.String(200), nullable=False)
@@ -538,6 +621,7 @@ class ScriptExecution(db.Model):
     __tablename__ = 'script_executions'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     started_at = db.Column(db.DateTime, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
@@ -566,6 +650,7 @@ class ImportJob(db.Model):
     __tablename__ = 'import_jobs'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))
@@ -591,6 +676,7 @@ class DeadLetterEntry(db.Model):
     __tablename__ = 'dead_letter_entries'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     trigger_name = db.Column(db.String(200), nullable=False)
     event_type = db.Column(db.String(50), nullable=False)
     target = db.Column(db.String(200), default='')
@@ -618,11 +704,13 @@ class WebhookDelivery(db.Model):
     __tablename__ = 'webhook_deliveries'
     __table_args__ = (
         db.UniqueConstraint(
-            'webhook_slug', 'idempotency_key', name='uq_webhook_delivery_key'
+            'tenant_id', 'webhook_slug', 'idempotency_key',
+            name='uq_webhook_delivery_key',
         ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     webhook_slug = db.Column(db.String(200), nullable=False, index=True)
     idempotency_key = db.Column(db.String(200), nullable=False)
     status = db.Column(db.String(20), default='processing')  # processing | completed
@@ -644,6 +732,7 @@ class EmailOutbox(db.Model):
     __tablename__ = 'email_outbox'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     to_address = db.Column(db.String(500), nullable=False)
     subject = db.Column(db.String(300), nullable=False)
     body = db.Column(db.Text, nullable=False)
@@ -664,6 +753,7 @@ class DynamicTableRegistry(db.Model):
     __tablename__ = 'dynamic_table_registry'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     table_name = db.Column(db.String(200), nullable=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
@@ -678,6 +768,7 @@ class Credential(db.Model):
     __tablename__ = 'credentials'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     name = db.Column(db.String(200), nullable=False)
     credential_type = db.Column(db.String(50), default='api_key')
@@ -697,6 +788,7 @@ class IncomingEmail(db.Model):
     __tablename__ = 'incoming_emails'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     message_id = db.Column(db.String(500), default='')
     subject = db.Column(db.String(500), default='')
     from_address = db.Column(db.String(500), nullable=False)
@@ -717,6 +809,7 @@ class AuditLog(db.Model):
     __tablename__ = 'audit_logs'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     user_id = db.Column(db.Integer, nullable=True)
     user_name = db.Column(db.String(80), default='')
@@ -736,6 +829,7 @@ class RateLimitAttempt(db.Model):
     __tablename__ = 'rate_limit_attempts'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     # The rate limit key (e.g., "login:192.168.1.1" or "webhook:my-hook:10.0.0.1")
     key = db.Column(db.String(256), nullable=False, index=True)
     # Timestamp of the attempt (stored as float for precision)
@@ -761,6 +855,7 @@ class ApiKey(db.Model):
     __tablename__ = 'api_keys'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     name = db.Column(db.String(200), nullable=False)
     # bcrypt hash of the key token
     key_hash = db.Column(db.String(60), nullable=False, unique=True)
@@ -796,6 +891,7 @@ class ApiLog(db.Model):
     __tablename__ = 'api_logs'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
     method = db.Column(db.String(10), nullable=False)
     path = db.Column(db.String(500), nullable=False)
@@ -846,6 +942,7 @@ class OAuthToken(db.Model):
     __tablename__ = 'oauth_tokens'
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = tenant_column()
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     provider_id = db.Column(db.String(50), nullable=False)
     # External user identifier from the provider
@@ -859,7 +956,7 @@ class OAuthToken(db.Model):
     user = db.relationship('User')
 
     __table_args__ = (
-        db.UniqueConstraint('provider_id', 'external_user_id',
+        db.UniqueConstraint('tenant_id', 'provider_id', 'external_user_id',
                             name='uq_provider_external_user'),
     )
 

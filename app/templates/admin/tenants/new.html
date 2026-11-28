@@ -1,0 +1,16 @@
+{% if error %}<div style="color:#c00;margin-bottom:1rem;">{{ error }}</div>{% endif %}
+<form method="POST" class="stacked-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p><label for="name">Name</label><br><input id="name" name="name" required></p>
+  <p><label for="slug">Slug</label><br><input id="slug" name="slug" required></p>
+  <p><label for="subdomain">Subdomain</label><br><input id="subdomain" name="subdomain"></p>
+  <p><label for="path_prefix">Path prefix</label><br><input id="path_prefix" name="path_prefix"></p>
+  <p>
+    <label for="owner_id">Owner</label><br>
+    <select id="owner_id" name="owner_id">
+      <option value="">No owner</option>
+      {% for user in users %}<option value="{{ user.id }}">{{ user.username }}</option>{% endfor %}
+    </select>
+  </p>
+  <p><button type="submit">Create tenant</button></p>
+</form>

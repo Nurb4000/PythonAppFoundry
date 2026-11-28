@@ -20,6 +20,7 @@
   {% if role == 'admin' %}
     <a href="{{ url_for('admin.users.list_users') }}" style="color:#eee;text-decoration:none">{{ t('Users') }}</a>
     <a href="{{ url_for('admin.groups.list_groups') }}" style="color:#eee;text-decoration:none">{{ t('Groups') }}</a>
+    <a href="{{ url_for('admin.tenants.list_tenants') }}" style="color:#eee;text-decoration:none">{{ t('Tenants') }}</a>
     <a href="{{ url_for('admin.data.list_tables') }}" style="color:#eee;text-decoration:none">{{ t('Data') }}</a>
     <a href="{{ url_for('admin.dashboard.integration_health') }}" style="color:#eee;text-decoration:none">{{ t('Integrations') }}</a>
     <a href="{{ url_for('admin.settings.edit_settings') }}" style="color:#eee;text-decoration:none">{{ t('Settings') }}</a>
@@ -34,6 +35,18 @@
     <form method="get" action="{{ url_for('admin.search.search_page') }}" role="search" style="display:inline-flex;gap:4px">
       <label class="sr-only" for="admin-search">{{ t('Search platform') }}</label>
       <input id="admin-search" type="search" name="q" placeholder="{{ t('Search platform') }}" style="padding:2px 6px;border:1px solid #777;background:#222;color:#eee;border-radius:3px">
+    </form>
+  {% endif %}
+  {% if tenant_options|length > 1 %}
+    <form method="post" action="{{ url_for('admin.tenants.switch_tenant') }}" role="group" style="display:inline-flex;gap:4px;align-items:center">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="sr-only" for="admin-tenant">{{ t('Tenant') }}</label>
+      <select id="admin-tenant" name="tenant_id" onchange="this.form.submit()" style="padding:2px 6px;border:1px solid #777;background:#222;color:#eee;border-radius:3px">
+        {% for option in tenant_options %}
+          <option value="{{ option.id }}" {% if option.id == current_tenant_id %}selected{% endif %}>{{ option.name }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">{{ t('Switch') }}</button></noscript>
     </form>
   {% endif %}
   <span style="flex:1"></span>

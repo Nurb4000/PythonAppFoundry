@@ -70,9 +70,13 @@ def validate_api_key(token: str) -> ApiKey | None:
         return None
 
     # Tokens are paf_sk_<8 hex>_<48 chars>; filter by prefix so validation
-    # does not bcrypt-check every active key in the database (C9).
+    # does not bcrypt-check every active key in the database (C9). Credential
+    # lookup must cross tenant boundaries; the caller binds the validated key
+    # to its owning tenant before any application data is read.
+    from app.services.tenant import unscoped_query
+
     prefix = token.rsplit('_', 1)[0]
-    keys = db.session.query(ApiKey).filter_by(
+    keys = unscoped_query(ApiKey).filter_by(
         is_active=True, key_prefix=prefix
     ).all()
 
@@ -81,6 +85,19 @@ def validate_api_key(token: str) -> ApiKey | None:
             now = datetime.now(timezone.utc)
             if k.expires_at and now > k.expires_at:
                 return None
+
+            # A key belongs to exactly one tenant. Bind before any tenant-owned
+            # query (including the rate-limit counter) so a stolen key cannot
+            # read another tenant's data.
+            from app.models import User
+            from app.services.tenant import bind_principal, set_current_tenant_id
+
+            user = unscoped_query(User).filter_by(id=k.user_id).first()
+            if user is None or not user.is_active:
+                return None
+            if bind_principal(user, k.tenant_id) is None:
+                return None
+            set_current_tenant_id(k.tenant_id)
 
             # Atomic check-and-insert: concurrent requests cannot all pass the
             # count check and then insert their attempt (C9). Keep the

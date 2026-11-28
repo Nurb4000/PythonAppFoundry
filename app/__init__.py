@@ -155,9 +155,13 @@ def _prepare_database(app):
             alembic_upgrade(directory='migrations')
             logger.info('Alembic migrations applied at startup')
         else:
+            # Inline upgrades bring legacy databases to the previous head;
+            # the tenant migration must then run normally so existing rows are
+            # backfilled instead of merely claiming a newer schema version.
             _apply_inline_migrations(inspector)
-            alembic_stamp(directory='migrations', revision='head')
-            logger.info('Legacy database stamped at Alembic head')
+            alembic_stamp(directory='migrations', revision='f8_delivery_guarantees')
+            alembic_upgrade(directory='migrations', revision='head')
+            logger.info('Legacy database upgraded to Alembic head')
     except Exception:
         logger.exception('Database migration failed at startup')
         raise
@@ -210,33 +214,17 @@ def create_app(config_class=None):
     app.register_blueprint(chat_bp)
     app.register_blueprint(bpmn_bp)
 
-    from app.services.tenant import init_tenants
-    init_tenants(app)
-
     @app.before_request
     def select_tenant():
-        """Select a routing label only; this is not data isolation (F2).
+        """Resolve the active tenant and enforce membership for sessions."""
+        from app.services.tenant import select_tenant_for_request
+        select_tenant_for_request()
 
-        Modules, users, credentials, and dynamic tables are global to the
-        application regardless of the selected tenant.
-        """
-        from app.services.tenant import set_current_tenant, get_tenant_by_subdomain, get_tenant_by_path_prefix
-        host = request.host.split(':')[0]  # Remove port
-        subdomain = host.split('.')[0] if '.' in host else ''
-
-        # Check if this is a subdomain-based tenant
-        if subdomain and subdomain != 'www':
-            tenant = get_tenant_by_subdomain(subdomain)
-            if tenant:
-                set_current_tenant(tenant)
-                return
-
-        # Check path prefix (e.g., /tenant-slug/...)
-        path_prefix = request.path.split('/')[1] if request.path.count('/') > 1 else ''
-        if path_prefix and path_prefix not in ('__admin', '__api', '__auth', 'static', 'uploads', 'healthz'):
-            tenant = get_tenant_by_path_prefix(path_prefix)
-            if tenant:
-                set_current_tenant(tenant)
+    @app.teardown_request
+    def clear_tenant(exc=None):
+        """Never let one request's tenant leak into the next one."""
+        from app.services.tenant import reset_tenant_context
+        reset_tenant_context()
 
     from app.services.i18n import init_i18n
     init_i18n(app)
@@ -451,12 +439,30 @@ def create_app(config_class=None):
             if (current_user.is_authenticated
                     and not request.path.startswith('/__api')
                     and not request.path.startswith('/__auth')):
+                from app.models import Tenant
+                from app.services.tenant import (
+                    get_current_tenant_id, get_memberships, unscoped_query,
+                )
+
                 site_tag = f'{site_name} — ' if site_name else ''
+                memberships = get_memberships(current_user.id)
+                tenant_names = {
+                    row.id: row.name
+                    for row in unscoped_query(Tenant).filter(
+                        Tenant.id.in_([m.tenant_id for m in memberships])
+                    ).all()
+                } if memberships else {}
+                tenant_options = [
+                    {'id': m.tenant_id, 'name': tenant_names.get(m.tenant_id, str(m.tenant_id))}
+                    for m in memberships
+                ]
                 bar = render_template(
                     'admin/_nav.html',
                     site_tag=site_tag,
                     username=current_user.username,
                     role=current_user.role,
+                    tenant_options=tenant_options,
+                    current_tenant_id=get_current_tenant_id(),
                 )
 
             # The skip link must be the first focusable element in every HTML
@@ -481,6 +487,9 @@ def create_app(config_class=None):
         # it hides missing migrations and produces divergent schemas (C2).
         _prepare_database(app)
 
+        from app.services.tenant import init_tenants
+        init_tenants(app)
+
         from app.models import Route
         from app.services.scheduler import init_scheduler
         from app.services.credential_store import init_credential_store
@@ -503,14 +512,15 @@ def create_app(config_class=None):
         except Exception as e:
             logger.warning(f'Failed to initialize async executor: {e}')
 
-        # Clean up duplicate route slugs — keep only the first for each slug
+        # Clean up duplicate route slugs per tenant — keep only the first.
         seen = set()
         dupes = []
         for r in db.session.query(Route).order_by(Route.id).all():
-            if r.slug in seen:
+            key = (r.tenant_id, r.slug)
+            if key in seen:
                 dupes.append(r)
             else:
-                seen.add(r.slug)
+                seen.add(key)
         for r in dupes:
             db.session.delete(r)
         if dupes:
@@ -563,23 +573,9 @@ def create_app(config_class=None):
         except Exception as _e:
             _log.warning(f'DynamicTableRegistry backfill failed: {_e}')
 
-        # Auto-create System Automation module if missing
-        from app.models import Module
-        sys_mod = db.session.query(Module).filter_by(slug='system-automation').first()
-        if sys_mod is None:
-            sys_mod = Module(
-                name='System Automation',
-                slug='system-automation',
-                description=(
-                    'Built-in system module for platform-wide automations, '
-                    'reports, and utilities. Cannot be deleted.'
-                ),
-                version='1.0.0',
-                author='System',
-                is_system=True,
-            )
-            db.session.add(sys_mod)
-            db.session.commit()
+        # Auto-create the platform module for the default tenant if missing.
+        from app.services.tenant import ensure_system_module
+        ensure_system_module()
 
     # Each process cleans up only the AppState it created. Under Gunicorn
     # preload is disabled, so there is no inherited state to shut down from

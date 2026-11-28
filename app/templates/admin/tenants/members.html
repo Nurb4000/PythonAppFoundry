@@ -1,0 +1,40 @@
+<h2>{{ tenant.name }} members</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>User</th><th>Role</th><th>Status</th><th></th></tr></thead>
+<tbody>
+{% for membership in memberships %}
+<tr>
+  <td>{{ users.get(membership.user_id, membership.user_id) }}</td>
+  <td>{{ membership.role }}</td>
+  <td>{{ 'Active' if membership.is_active else 'Inactive' }}</td>
+  <td>
+    <form method="POST" action="{{ url_for('admin.tenants.remove_member', id=tenant.id, user_id=membership.user_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Remove</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<h3>Add or update a member</h3>
+<form method="POST" class="stacked-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>
+    <label for="user_id">User</label><br>
+    <select id="user_id" name="user_id" required>
+      {% for user in available_users %}<option value="{{ user.id }}">{{ user.username }}</option>{% endfor %}
+    </select>
+  </p>
+  <p>
+    <label for="role">Role</label><br>
+    <select id="role" name="role">
+      <option value="user">User</option>
+      <option value="developer">Developer</option>
+      <option value="admin">Admin</option>
+    </select>
+  </p>
+  <p><button type="submit">Save membership</button></p>
+</form>

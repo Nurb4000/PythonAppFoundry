@@ -1,0 +1,9 @@
+<form method="POST" class="stacked-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p><label for="name">Name</label><br><input id="name" name="name" value="{{ tenant.name }}" required></p>
+  <p><label for="slug">Slug</label><br><input id="slug" name="slug" value="{{ tenant.slug }}" required></p>
+  <p><label for="subdomain">Subdomain</label><br><input id="subdomain" name="subdomain" value="{{ tenant.subdomain or '' }}"></p>
+  <p><label for="path_prefix">Path prefix</label><br><input id="path_prefix" name="path_prefix" value="{{ tenant.path_prefix or '' }}"></p>
+  <p><label><input type="checkbox" name="is_active" {% if tenant.is_active %}checked{% endif %}> Active</label></p>
+  <p><button type="submit">Save tenant</button></p>
+</form>

@@ -1,76 +1,150 @@
-"""F2: tenant routing labels are explicitly not a data-isolation boundary."""
-import pytest
-from werkzeug.exceptions import NotFound
+"""F2: tenants are persisted boundaries, not routing labels."""
+import bcrypt
 
 from app import db
-from app.services.app_state import get_state
+from app.models import Group, Module, Tenant, TenantMembership, User
+from app.services.api_key import create_api_key
 from app.services.tenant import (
-    Tenant, get_current_tenant, get_tenant_by_path_prefix, set_current_tenant,
-    tenant_required, tenant_route_required,
+    create_tenant, get_current_tenant_id, tenant_context, unscoped_query,
 )
 
 
-def _run_select_tenant(app, path, host):
-    with app.test_request_context(path, base_url=f'http://{host}/'):
+def _user(username, role='admin'):
+    return User(
+        username=username,
+        password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+        role=role, is_active=True, is_approved=True,
+    )
+
+
+class TestPersistentTenants:
+    def test_create_tenant_persists_owner_membership_and_system_module(self, app_context, clean_db):
+        user = _user('tenant-owner')
+        db.session.add(user)
+        db.session.commit()
+
+        tenant = create_tenant('Acme', 'acme-tenant', owner_id=user.id)
+
+        assert unscoped_query(Tenant).filter_by(id=tenant.id).one().slug == 'acme-tenant'
+        membership = unscoped_query(TenantMembership).filter_by(
+            user_id=user.id, tenant_id=tenant.id
+        ).one()
+        assert membership.role == 'admin'
+        module = unscoped_query(Module).filter_by(
+            tenant_id=tenant.id, slug='system-automation'
+        ).one()
+        assert module.is_system is True
+
+    def test_orm_queries_are_scoped_and_new_rows_are_stamped(self, app_context, clean_db):
+        first = create_tenant('First', 'first-scope')
+        second = create_tenant('Second', 'second-scope')
+
+        with tenant_context(first.id):
+            db.session.add(Module(
+                name='Shared slug', slug='same-slug', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+            first_module = db.session.query(Module).filter_by(slug='same-slug').one()
+
+        with tenant_context(second.id):
+            assert db.session.get(Module, first_module.id) is None
+            db.session.add(Module(
+                name='Shared slug', slug='same-slug', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+            second_module = db.session.query(Module).filter_by(slug='same-slug').one()
+
+        assert first_module.tenant_id == first.id
+        assert second_module.tenant_id == second.id
+        assert second_module.id != first_module.id
+
+    def test_tenant_context_restores_previous_tenant(self, app_context):
+        with tenant_context(7):
+            assert get_current_tenant_id() == 7
+            with tenant_context(9):
+                assert get_current_tenant_id() == 9
+            assert get_current_tenant_id() == 7
+
+    def test_group_memberships_are_tenant_stamped(self, app_context, clean_db):
+        tenant = create_tenant('Group tenant', 'group-tenant')
+        user = _user('group-user', role='user')
+        db.session.add(user)
+        with tenant_context(tenant.id):
+            group = Group(name='isolated-group')
+            db.session.add(group)
+            db.session.flush()
+            group_id = group.id
+            user.groups.append(group)
+            db.session.commit()
+
+        association = db.session.execute(
+            db.text('SELECT tenant_id FROM user_groups WHERE group_id = :gid'),
+            {'gid': group_id},
+        ).scalar()
+        assert association == tenant.id
+
+
+class TestRequestTenantBinding:
+    def test_path_prefix_selects_persisted_tenant(self, app, clean_db, app_context):
+        tenant = create_tenant('Prefixed', 'prefixed', path_prefix='prefixed')
+
         for func in app.before_request_funcs.get(None, []):
-            if func.__name__ == 'select_tenant':
+            if func.__name__ != 'select_tenant':
+                continue
+            with app.test_request_context('/prefixed/page'):
                 func()
-        tenant = get_current_tenant()
-        return None if tenant is None else tenant.slug
+                assert get_current_tenant_id() == tenant.id
+            with app.test_request_context('/__api/modules'):
+                func()
+                assert get_current_tenant_id() == 1
 
+    def test_session_cannot_select_a_tenant_without_membership(self, client, app_context, clean_db):
+        mine = create_tenant('Mine', 'mine-session')
+        other = create_tenant('Other', 'other-session')
+        user = _user('session-user')
+        db.session.add(user)
+        db.session.commit()
+        db.session.add(TenantMembership(
+            user_id=user.id, tenant_id=mine.id, role='admin', is_active=True
+        ))
+        db.session.commit()
 
-class TestTenantRoutingScope:
-    def test_subdomain_and_path_select_only_a_label(self, app):
-        state = get_state(app)
-        state.tenants['acme'] = Tenant(
-            id=2, name='Acme', slug='acme',
-            config={'subdomain': 'acme', 'path_prefix': 'acme'},
-        )
-        try:
-            assert _run_select_tenant(app, '/__admin/modules', 'acme.example.test') == 'acme'
-            assert _run_select_tenant(app, '/acme/page', 'example.test') == 'acme'
-            assert _run_select_tenant(app, '/__api/health', 'example.test') == 'default'
-        finally:
-            state.tenants.pop('acme', None)
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(other.id)
+        assert client.get('/__admin/modules/').status_code == 403
 
-    def test_no_tenant_columns_or_scoped_queries(self, app, sample_module):
-        tenant_columns = [
-            f'{table.name}.{column.name}'
-            for table in db.metadata.tables.values()
-            for column in table.columns
-            if column.name == 'tenant_id'
-        ]
-        assert tenant_columns == []
+        with client.session_transaction() as sess:
+            sess['tenant_id'] = str(mine.id)
+        assert client.get('/__admin/modules/').status_code == 200
 
-        from app.models import Module
-        state = get_state(app)
-        state.tenants['acme'] = Tenant(
-            id=2, name='Acme', slug='acme', config={'path_prefix': 'acme'},
-        )
-        state.tenants['globex'] = Tenant(
-            id=3, name='Globex', slug='globex', config={'path_prefix': 'globex'},
-        )
-        try:
-            with app.test_request_context('/acme/page'):
-                set_current_tenant(get_tenant_by_path_prefix('acme'))
-                assert db.session.get(Module, sample_module.id) is not None
-            with app.test_request_context('/globex/page'):
-                set_current_tenant(get_tenant_by_path_prefix('globex'))
-                # Same global row is visible: routing is not isolation.
-                assert db.session.get(Module, sample_module.id) is not None
-        finally:
-            state.tenants.pop('acme', None)
-            state.tenants.pop('globex', None)
+    def test_api_key_only_sees_its_own_tenant_data(self, client, app_context, clean_db):
+        first = create_tenant('API first', 'api-first')
+        second = create_tenant('API second', 'api-second')
+        user = _user('api-tenant-user')
+        db.session.add(user)
+        db.session.commit()
+        db.session.add(TenantMembership(
+            user_id=user.id, tenant_id=first.id, role='admin', is_active=True
+        ))
+        db.session.commit()
 
-    def test_route_decorator_checks_context_not_isolation(self, app):
-        @tenant_route_required
-        def view():
-            return 'ok'
+        with tenant_context(first.id):
+            db.session.add(Module(
+                name='First module', slug='first-api', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+        with tenant_context(second.id):
+            db.session.add(Module(
+                name='Second module', slug='second-api', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
 
-        assert tenant_required is tenant_route_required
-        with app.test_request_context('/'):
-            set_current_tenant(Tenant(1, 'Default', 'default'))
-            assert view() == 'ok'
-            set_current_tenant(None)
-            with pytest.raises(NotFound):
-                view()
+        with tenant_context(first.id):
+            _key, token = create_api_key('First tenant key', user.id)
+
+        response = client.get('/__api/modules', headers={'X-API-Key': token})
+        assert response.status_code == 200
+        slugs = [m['slug'] for m in response.get_json()]
+        assert 'first-api' in slugs
+        assert 'second-api' not in slugs

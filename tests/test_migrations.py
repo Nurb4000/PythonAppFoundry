@@ -120,6 +120,7 @@ class TestMigrationFramework:
     def test_legacy_database_is_stamped_at_head(self, tmp_path, monkeypatch):
         """Untracked legacy DBs get inline upgrades and a head stamp once."""
         from flask import Flask
+        from flask_migrate import Migrate, upgrade
         from sqlalchemy import text
         from app import create_app, db as _db
         import app.models as _models  # noqa: F401
@@ -128,8 +129,14 @@ class TestMigrationFramework:
         bare = Flask(__name__)
         bare.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{db_file}'
         _db.init_app(bare)
+        Migrate(bare, _db)
+        # Build a genuine pre-tenancy schema, then remove its version stamp so
+        # startup sees an untracked legacy database. Creating tables from current
+        # metadata would already include the tenant columns the migration adds.
         with bare.app_context():
-            _db.create_all()
+            upgrade(directory='migrations', revision='f8_delivery_guarantees')
+            _db.session.execute(text('DROP TABLE alembic_version'))
+            _db.session.commit()
 
         monkeypatch.setenv('DATABASE_URL', f'sqlite:///{db_file}')
         app = create_app()

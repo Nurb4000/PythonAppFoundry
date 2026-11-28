@@ -74,8 +74,11 @@ def callback():
         flash(f'OAuth authentication failed for {provider_id}', 'error')
         return redirect(url_for('auth.login'))
 
-    # Log in the user
+    # Log in the user and bind the session to an authorized tenant.
+    from app.services.tenant import set_session_tenant
+
     login_user(user, remember=True)
+    set_session_tenant(user)
     flash(f'Signed in via {provider_id}', 'success')
 
     # Redirect to next page or home

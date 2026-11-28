@@ -73,10 +73,12 @@ def _reserve_execution(app, source_type, source_name, script, correlation_id):
     recovered first so a crashed process cannot wedge the queue.
     """
     from sqlalchemy import text
+    from app.services.tenant import get_current_tenant_id
 
     cap = int(app.config.get('ASYNC_MAX_CONCURRENT_EXECUTIONS', 50))
     stale_after = int(app.config.get('ASYNC_STALE_AFTER_SECONDS', 300))
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    tenant_id = get_current_tenant_id()
 
     if stale_after > 0:
         db.session.execute(
@@ -107,9 +109,9 @@ def _reserve_execution(app, source_type, source_name, script, correlation_id):
     result = db.session.execute(
         text("INSERT INTO script_executions "
              "(source_type, source_name, script_name, module_id, "
-             "correlation_id, status, created_at) "
+             "correlation_id, status, created_at, tenant_id) "
              "SELECT :source_type, :source_name, :script_name, :module_id, "
-             ":correlation_id, 'queued', :created_at "
+             ":correlation_id, 'queued', :created_at, :tenant_id "
              "WHERE (SELECT COUNT(*) FROM script_executions "
              "WHERE status IN ('queued', 'running')) < :cap"),
         {
@@ -120,6 +122,7 @@ def _reserve_execution(app, source_type, source_name, script, correlation_id):
             'correlation_id': correlation_id[:100] if correlation_id else None,
             'created_at': now,
             'cap': cap,
+            'tenant_id': tenant_id,
         },
     )
     if not result.rowcount:
@@ -139,20 +142,25 @@ def submit_script(script, source_type='webhook', source_name=None,
     Returns the ScriptExecution.id for status polling.
     """
     # Capture the app object at submit time so background threads can use it
+    from app.services.tenant import get_current_tenant_id
+
     app = current_app._get_current_object()
+    tenant_id = get_current_tenant_id()
     exec_id = _reserve_execution(
         app, source_type, source_name or script.name, script, correlation_id
     )
     pool = _get_pool()
-    pool.submit(_run_script, app, exec_id, script, extra_globals or {})
+    pool.submit(_run_script, app, exec_id, script, extra_globals or {}, tenant_id)
 
     logger.info(f'Queued async execution {exec_id}: {source_type}:{source_name or script.name}')
     return exec_id
 
 
-def _run_script(app, execution_id, script, extra_globals):
+def _run_script(app, execution_id, script, extra_globals, tenant_id=None):
     """Background thread: execute script and update status."""
-    with app.app_context():
+    from app.services.tenant import tenant_context
+
+    with app.app_context(), tenant_context(tenant_id):
         execution = db.session.get(ScriptExecution, execution_id)
         if not execution:
             return
@@ -179,7 +187,7 @@ def _run_script(app, execution_id, script, extra_globals):
                 faulthandler.dump_traceback()
                 try:
                     # Separate thread => separate scoped session.
-                    with app.app_context():
+                    with app.app_context(), tenant_context(tenant_id):
                         row = db.session.get(ScriptExecution, execution_id)
                         if row is not None and row.status == 'running':
                             row.status = 'error'
@@ -273,19 +281,24 @@ def submit_import(xml_str, update_existing=False, module_id=None, version_commen
     db.session.commit()
 
     job_id = job.id
-    # Capture the app object so the background thread can push its own context.
+    # Capture the app and tenant so the background thread can push its own context.
+    from app.services.tenant import get_current_tenant_id
+
     app = current_app._get_current_object()
+    tenant_id = get_current_tenant_id()
     _get_pool().submit(_run_import, app, job_id, xml_str, update_existing,
-                       module_id, version_comment, source)
+                       module_id, version_comment, source, tenant_id)
     logger.info(f'Queued async import {job_id} (source={source})')
     return job_id
 
 
-def _run_import(app, job_id, xml_str, update_existing, module_id, version_comment, source):
+def _run_import(app, job_id, xml_str, update_existing, module_id, version_comment,
+                source, tenant_id=None):
     """Background worker: run a queued module import and record the result."""
     from app.models import ImportJob
     from app.services.bundle import import_module
-    with app.app_context():
+    from app.services.tenant import tenant_context
+    with app.app_context(), tenant_context(tenant_id):
         job = db.session.get(ImportJob, job_id)
         if job is None:
             return

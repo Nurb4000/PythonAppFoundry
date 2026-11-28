@@ -121,6 +121,8 @@ def login():
                                        registration_disabled=registration_disabled,
                                        oauth_providers=oauth_providers)
             login_user(user)
+            from app.services.tenant import set_session_tenant
+            set_session_tenant(user)
             log_event('login_success', 'auth', entity_id=user.id,
                       entity_name=user.username)
             next_page = request.args.get('next')
