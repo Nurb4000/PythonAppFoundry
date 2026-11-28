@@ -1,19 +1,24 @@
 <!DOCTYPE html>
-<html>
-<head><title>My Profile</title><style>body { font-family: system-ui, sans-serif; max-width: 400px; margin: 3rem auto; padding: 0 1rem; }
+<html lang="{{ get_locale() }}" dir="{{ get_text_direction() }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t('My Profile') }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='a11y.css') }}">
+<style>body { font-family: system-ui, sans-serif; max-width: 400px; margin: 3rem auto; padding: 0 1rem; }
 input, select { display: block; width: 100%; margin-bottom: 1rem; padding: 0.5rem; box-sizing: border-box; }
 button { padding: 0.5rem 2rem; cursor: pointer; }
-.error { color: #c00; }
-.success { color: #080; }
+.error { color: #b00020; }
+.success { color: #0a5d2a; }
 .card { background: #f9f9f9; border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; }
 h2 { margin-top: 0; }
-.label { font-weight:600;color:#555;font-size:0.85em;text-transform:uppercase; }</style></head>
+.label { font-weight:600;color:#444;font-size:0.85em;text-transform:uppercase; }</style></head>
 <body>
+<main id="main-content" tabindex="-1">
 <div class="card">
-<h2>My Profile</h2>
-<p><span class="label">Username</span><br>{{ current_user.username }}</p>
-<p><span class="label">Role</span><br>{{ current_user.role }}</p>
-<p><a href="{{ url_for('auth.logout') }}">Log Out</a></p>
+<h2>{{ t('My Profile') }}</h2>
+<p><span class="label">{{ t('Username') }}</span><br>{{ current_user.username }}</p>
+<p><span class="label">{{ t('Role') }}</span><br>{{ current_user.role }}</p>
+<p><a href="{{ url_for('auth.logout') }}">{{ t('Log Out') }}</a></p>
 </div>
+</main>
 </body>
 </html>

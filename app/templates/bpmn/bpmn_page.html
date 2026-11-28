@@ -1,6 +1,8 @@
 <!DOCTYPE html>
-<html>
-<head><title>BPMN Workflow Designer</title>
+<html lang="{{ get_locale() }}" dir="{{ get_text_direction() }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPMN Workflow Designer</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='a11y.css') }}">
 <link rel="stylesheet" href="/static/bpmn-js/assets/diagram-js.css">
 <link rel="stylesheet" href="/static/bpmn-js/assets/bpmn-js.css">
 <link rel="stylesheet" href="/static/bpmn-js/assets/bpmn-font/css/bpmn.css">
@@ -49,6 +51,7 @@ body { font-family: system-ui, sans-serif; margin: 0; background: #fff; color: #
 </style>
 </head>
 <body>
+<main id="main-content" tabindex="-1">
 <input type="hidden" id="csrf_token" value="{{ csrf_token() }}">
 <div class="layout">
 <div class="sidebar">
@@ -280,5 +283,6 @@ try {
   document.getElementById('placeholder').textContent = 'Failed: ' + e.message;
 }
 </script>
+</main>
 </body>
 </html>

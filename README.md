@@ -57,6 +57,8 @@ For the most part the database is fed by XML imports. The original plan was to c
 - **OpenAPI/Swagger Spec** — Auto-generated OpenAPI 3.0 spec at `/__api/openapi.json` with Swagger UI at `/__api/swagger`.
 - **Module Marketplace** — Share and discover modules via `/__admin/marketplace`. Publish modules with `publish_module()`.
 - **Structured Logging** — JSON-formatted logs with context (module_id, script_id, user_id) via `setup_structured_logging()`.
+- **i18n Framework** — English and Spanish catalogs, `?lang=`/session/`Accept-Language` selection, and safe fallback for missing keys. The admin/auth shell is localized; DB-authored module templates remain in their authored language.
+- **Accessibility Baseline** — Skip links, `<main>` landmarks, `lang`/`dir`, visible focus rings, labeled forms, status/alert roles, and reduced-motion support (`docs/I18N_A11Y.md`).
 - **Webhook Retry/Dead Letter** — Failed webhooks are retried up to 3 times with exponential backoff. Failures go to a dead letter queue.
 - **Python Syntax Highlighting** — Script editor now has basic keyword/string/comment highlighting via `python-highlight.js`.
 - **Health Check Enhancement** — `/healthz` now verifies database connectivity, scheduler status, and IMAP configuration.

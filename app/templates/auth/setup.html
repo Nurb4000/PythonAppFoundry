@@ -1,27 +1,35 @@
 <!DOCTYPE html>
-<html>
-<head><title>Initial Setup</title><style>body { font-family: system-ui, sans-serif; max-width: 400px; margin: 3rem auto; padding: 0 1rem; }
+<html lang="{{ get_locale() }}" dir="{{ get_text_direction() }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t('Initial Setup') }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='a11y.css') }}">
+<style>body { font-family: system-ui, sans-serif; max-width: 400px; margin: 3rem auto; padding: 0 1rem; }
 input, select { display: block; width: 100%; margin-bottom: 1rem; padding: 0.5rem; box-sizing: border-box; }
 button { padding: 0.5rem 2rem; cursor: pointer; }
-.error { color: #c00; }
-.success { color: #080; }
+.error { color: #b00020; }
+.success { color: #0a5d2a; }
 .card { background: #f9f9f9; border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; }
 h2 { margin-top: 0; }</style></head>
 <body>
+<main id="main-content" tabindex="-1">
 <div class="card">
-<h2>Create Admin User</h2>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if success %}<p class="success">{{ success }}</p>
-<a href="{{ url_for('auth.login') }}">Proceed to Login</a>
+<h2>{{ t('Create Admin User') }}</h2>
+{% if error %}<p class="error form-error" id="form-error" role="alert">{{ error }}</p>{% endif %}
+{% if success %}<p class="success" role="status">{{ success }}</p>
+<a href="{{ url_for('auth.login') }}">{{ t('Proceed to Login') }}</a>
 {% else %}
-<form method="POST">
+<form method="POST"{% if error %} aria-describedby="form-error"{% endif %}>
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<label>Username <input name="username" value="{{ username }}" required></label>
-<label>Password <input name="password" type="password" required minlength="8"></label>
-<label>Confirm <input name="confirm" type="password" required></label>
-<button>Create Admin User</button>
+<label for="setup-username">{{ t('Username') }}</label>
+<input id="setup-username" name="username" value="{{ username }}" required autofocus{% if error %} aria-invalid="true"{% endif %}>
+<label for="setup-password">{{ t('Password') }}</label>
+<input id="setup-password" name="password" type="password" required minlength="8"{% if error %} aria-invalid="true"{% endif %}>
+<label for="setup-confirm">{{ t('Confirm') }}</label>
+<input id="setup-confirm" name="confirm" type="password" required{% if error %} aria-invalid="true"{% endif %}>
+<button type="submit">{{ t('Create Admin User') }}</button>
 </form>
 {% endif %}
 </div>
+</main>
 </body>
 </html>

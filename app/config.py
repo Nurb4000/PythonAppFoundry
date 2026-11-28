@@ -135,6 +135,14 @@ class Config:
         self.DLQ_RETRY_CLAIM_TIMEOUT_SECONDS = int(
             os.environ.get('DLQ_RETRY_CLAIM_TIMEOUT_SECONDS', '300')
         )
+        # i18n (Phase 2, P3). Catalogs are JSON files under app/translations;
+        # an unknown or missing key falls back to the key itself.
+        self.DEFAULT_LOCALE = os.environ.get('DEFAULT_LOCALE', 'en').strip().lower()
+        self.SUPPORTED_LOCALES = [
+            item.strip().lower()
+            for item in os.environ.get('SUPPORTED_LOCALES', 'en,es').split(',')
+            if item.strip()
+        ]
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))

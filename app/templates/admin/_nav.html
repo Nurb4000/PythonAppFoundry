@@ -1,45 +1,47 @@
-<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
-  <span style="font-weight:600;color:#e94560">{{ site_tag }}{{ 'Admin' if role == 'admin' else ('Dev' if role == 'developer' else 'Account') }}</span>
+<nav id="admin-bar" aria-label="{{ t('Main navigation') }}" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
+  <span style="font-weight:600;color:#ff8fa3">{{ site_tag }}{{ t('Admin') if role == 'admin' else (t('Dev') if role == 'developer' else t('Account')) }}</span>
   {% if role in ('admin', 'developer') %}
-    <a href="{{ url_for('admin.dashboard.dashboard') }}" style="color:#eee;text-decoration:none">Dashboard</a>
-    <a href="{{ url_for('admin.modules.list_modules') }}" style="color:#eee;text-decoration:none">Modules</a>
-    <a href="{{ url_for('admin.routes.list_routes') }}" style="color:#eee;text-decoration:none">Routes</a>
-    <a href="{{ url_for('admin.scripts.list_scripts') }}" style="color:#eee;text-decoration:none">Scripts</a>
-    <a href="{{ url_for('admin.forms.list_forms') }}" style="color:#eee;text-decoration:none">Forms</a>
-    <a href="{{ url_for('admin.templates.list_templates') }}" style="color:#eee;text-decoration:none">Templates</a>
-    <a href="{{ url_for('admin.tasks.list_tasks') }}" style="color:#eee;text-decoration:none">Tasks</a>
-    <a href="{{ url_for('admin.triggers.list_triggers') }}" style="color:#eee;text-decoration:none">Triggers</a>
-    <a href="{{ url_for('admin.queries.list_queries') }}" style="color:#eee;text-decoration:none">Queries</a>
-    <a href="{{ url_for('admin.credentials.list_credentials') }}" style="color:#eee;text-decoration:none">Credentials</a>
-    <a href="{{ url_for('admin.incoming_email.list_incoming_emails') }}" style="color:#eee;text-decoration:none">Incoming</a>
-    <a href="{{ url_for('admin.packages.admin_packages') }}" style="color:#eee;text-decoration:none">Packages</a>
-    <a href="{{ url_for('admin.uploads.list_uploads') }}" style="color:#eee;text-decoration:none">Uploads</a>
-    <a href="{{ url_for('chat.index') }}" style="color:#eee;text-decoration:none">AI Designer</a>
-    <a href="{{ url_for('bpmn.designer') }}" style="color:#eee;text-decoration:none">BPMN</a>
+    <a href="{{ url_for('admin.dashboard.dashboard') }}" style="color:#eee;text-decoration:none">{{ t('Dashboard') }}</a>
+    <a href="{{ url_for('admin.modules.list_modules') }}" style="color:#eee;text-decoration:none">{{ t('Modules') }}</a>
+    <a href="{{ url_for('admin.routes.list_routes') }}" style="color:#eee;text-decoration:none">{{ t('Routes') }}</a>
+    <a href="{{ url_for('admin.scripts.list_scripts') }}" style="color:#eee;text-decoration:none">{{ t('Scripts') }}</a>
+    <a href="{{ url_for('admin.forms.list_forms') }}" style="color:#eee;text-decoration:none">{{ t('Forms') }}</a>
+    <a href="{{ url_for('admin.templates.list_templates') }}" style="color:#eee;text-decoration:none">{{ t('Templates') }}</a>
+    <a href="{{ url_for('admin.tasks.list_tasks') }}" style="color:#eee;text-decoration:none">{{ t('Tasks') }}</a>
+    <a href="{{ url_for('admin.triggers.list_triggers') }}" style="color:#eee;text-decoration:none">{{ t('Triggers') }}</a>
+    <a href="{{ url_for('admin.queries.list_queries') }}" style="color:#eee;text-decoration:none">{{ t('Queries') }}</a>
+    <a href="{{ url_for('admin.credentials.list_credentials') }}" style="color:#eee;text-decoration:none">{{ t('Credentials') }}</a>
+    <a href="{{ url_for('admin.incoming_email.list_incoming_emails') }}" style="color:#eee;text-decoration:none">{{ t('Incoming') }}</a>
+    <a href="{{ url_for('admin.packages.admin_packages') }}" style="color:#eee;text-decoration:none">{{ t('Packages') }}</a>
+    <a href="{{ url_for('admin.uploads.list_uploads') }}" style="color:#eee;text-decoration:none">{{ t('Uploads') }}</a>
+    <a href="{{ url_for('chat.index') }}" style="color:#eee;text-decoration:none">{{ t('AI Designer') }}</a>
+    <a href="{{ url_for('bpmn.designer') }}" style="color:#eee;text-decoration:none">{{ t('BPMN') }}</a>
   {% endif %}
   {% if role == 'admin' %}
-    <a href="{{ url_for('admin.users.list_users') }}" style="color:#eee;text-decoration:none">Users</a>
-    <a href="{{ url_for('admin.groups.list_groups') }}" style="color:#eee;text-decoration:none">Groups</a>
-    <a href="{{ url_for('admin.data.list_tables') }}" style="color:#eee;text-decoration:none">Data</a>
-    <a href="{{ url_for('admin.dashboard.integration_health') }}" style="color:#eee;text-decoration:none">Integrations</a>
-    <a href="{{ url_for('admin.settings.edit_settings') }}" style="color:#eee;text-decoration:none">Settings</a>
-    <a href="{{ url_for('admin.backup.list_backups') }}" style="color:#eee;text-decoration:none">Backups</a>
-    <a href="{{ url_for('admin.api_keys.list_keys') }}" style="color:#eee;text-decoration:none">API Keys</a>
-    <a href="{{ url_for('admin.api_logs.list_api_logs') }}" style="color:#eee;text-decoration:none">API Logs</a>
-    <a href="{{ url_for('admin.oauth_admin.list_providers') }}" style="color:#eee;text-decoration:none">OAuth</a>
-    <a href="{{ url_for('admin.audit.list_audit') }}" style="color:#eee;text-decoration:none">Audit</a>
-    <a href="{{ url_for('admin.db_migration.migration_page') }}" style="color:#eee;text-decoration:none">DB Migration</a>
-    <a href="{{ url_for('admin.index.list_indexes') }}" style="color:#eee;text-decoration:none">Indexes</a>
-    <a href="{{ url_for('admin.health.health_page') }}" style="color:#eee;text-decoration:none">Health</a>
-    <form method="get" action="{{ url_for('admin.search.search_page') }}" style="display:inline-flex;gap:4px">
-      <input type="search" name="q" placeholder="Search…" aria-label="Search platform" style="padding:2px 6px;border:1px solid #444;background:#222;color:#eee;border-radius:3px">
+    <a href="{{ url_for('admin.users.list_users') }}" style="color:#eee;text-decoration:none">{{ t('Users') }}</a>
+    <a href="{{ url_for('admin.groups.list_groups') }}" style="color:#eee;text-decoration:none">{{ t('Groups') }}</a>
+    <a href="{{ url_for('admin.data.list_tables') }}" style="color:#eee;text-decoration:none">{{ t('Data') }}</a>
+    <a href="{{ url_for('admin.dashboard.integration_health') }}" style="color:#eee;text-decoration:none">{{ t('Integrations') }}</a>
+    <a href="{{ url_for('admin.settings.edit_settings') }}" style="color:#eee;text-decoration:none">{{ t('Settings') }}</a>
+    <a href="{{ url_for('admin.backup.list_backups') }}" style="color:#eee;text-decoration:none">{{ t('Backups') }}</a>
+    <a href="{{ url_for('admin.api_keys.list_keys') }}" style="color:#eee;text-decoration:none">{{ t('API Keys') }}</a>
+    <a href="{{ url_for('admin.api_logs.list_api_logs') }}" style="color:#eee;text-decoration:none">{{ t('API Logs') }}</a>
+    <a href="{{ url_for('admin.oauth_admin.list_providers') }}" style="color:#eee;text-decoration:none">{{ t('OAuth') }}</a>
+    <a href="{{ url_for('admin.audit.list_audit') }}" style="color:#eee;text-decoration:none">{{ t('Audit') }}</a>
+    <a href="{{ url_for('admin.db_migration.migration_page') }}" style="color:#eee;text-decoration:none">{{ t('DB Migration') }}</a>
+    <a href="{{ url_for('admin.index.list_indexes') }}" style="color:#eee;text-decoration:none">{{ t('Indexes') }}</a>
+    <a href="{{ url_for('admin.health.health_page') }}" style="color:#eee;text-decoration:none">{{ t('Health') }}</a>
+    <form method="get" action="{{ url_for('admin.search.search_page') }}" role="search" style="display:inline-flex;gap:4px">
+      <label class="sr-only" for="admin-search">{{ t('Search platform') }}</label>
+      <input id="admin-search" type="search" name="q" placeholder="{{ t('Search platform') }}" style="padding:2px 6px;border:1px solid #777;background:#222;color:#eee;border-radius:3px">
     </form>
   {% endif %}
-  {% if role != 'admin' and role != 'developer' %}
-    <a href="{{ url_for('auth.profile') }}" style="color:#eee;text-decoration:none">Profile</a>
-  {% endif %}
   <span style="flex:1"></span>
+  <span aria-label="{{ t('Language') }}">
+    <a href="{{ request.path }}?lang=en" hreflang="en" lang="en" {% if get_locale() == 'en' %}aria-current="true"{% endif %} style="color:#eee;text-decoration:none">EN</a>
+    <a href="{{ request.path }}?lang=es" hreflang="es" lang="es" {% if get_locale() == 'es' %}aria-current="true"{% endif %} style="color:#eee;text-decoration:none">ES</a>
+  </span>
   <span>{{ username }}</span>
-  <a href="{{ url_for('dynamic.handle_dynamic', slug='') }}" style="color:#eee;text-decoration:none">View Site</a>
-  <a href="{{ url_for('auth.logout') }}" style="color:#e94560;text-decoration:none">Logout</a>
-</div>
+  <a href="{{ url_for('dynamic.handle_dynamic', slug='') }}" style="color:#eee;text-decoration:none">{{ t('View Site') }}</a>
+  <a href="{{ url_for('auth.logout') }}" style="color:#ff8fa3;text-decoration:none">{{ t('Log Out') }}</a>
+</nav>

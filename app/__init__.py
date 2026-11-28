@@ -238,6 +238,9 @@ def create_app(config_class=None):
             if tenant:
                 set_current_tenant(tenant)
 
+    from app.services.i18n import init_i18n
+    init_i18n(app)
+
     from app.services.csrf import generate_csrf_token
 
     @app.context_processor
@@ -445,6 +448,7 @@ def create_app(config_class=None):
                 elif '<head>' in body:
                     body = body.replace('<head>', f'<head><title>{safe_site_name}</title>')
 
+            bar = ''
             if (current_user.is_authenticated
                     and not request.path.startswith('/__api')
                     and not request.path.startswith('/__auth')):
@@ -455,10 +459,20 @@ def create_app(config_class=None):
                     username=current_user.username,
                     role=current_user.role,
                 )
-                if '<body>' in body:
-                    body = body.replace('<body>', f'<body style="padding-top:38px">{bar}', 1)
-                else:
-                    body = f'<!DOCTYPE html><html><body style="padding-top:38px">{bar}{body}</body></html>'
+
+            # The skip link must be the first focusable element in every HTML
+            # response, including auth pages that do not receive the admin bar.
+            skip_link = render_template('admin/_skip_link.html')
+            padding = ' style="padding-top:44px"' if bar else ''
+            if '<body>' in body:
+                body = body.replace('<body>', f'<body{padding}>{skip_link}{bar}', 1)
+            elif bar:
+                body = (
+                    f'<!DOCTYPE html><html><body style="padding-top:44px">'
+                    f'{skip_link}{bar}{body}</body></html>'
+                )
+            else:
+                body = f'{skip_link}{body}'
 
             response.set_data(body)
         return response

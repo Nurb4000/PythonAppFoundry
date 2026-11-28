@@ -1,6 +1,8 @@
 <!DOCTYPE html>
-<html>
-<head><title>AI Module Designer</title>
+<html lang="{{ get_locale() }}" dir="{{ get_text_direction() }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='a11y.css') }}">
+<title>AI Module Designer</title>
 <style>
 body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 960px; }
 .chat-layout { display: flex; height: calc(100vh - 37px - 32px); }
@@ -12,6 +14,7 @@ nav a:hover { background: #e0e0e0; }
 </style>
 </head>
 <body>
+<main id="main-content" tabindex="-1">
 <div class="chat-layout">
 <nav>
 <form method="POST" action="{{ url_for('chat.new_session') }}" style="margin:0 0 1rem 0;">
@@ -25,6 +28,7 @@ nav a:hover { background: #e0e0e0; }
 </nav>
 <div class="main"><p>Select a session or create a new one.</p></div>
 </div>
-<div style="text-align:center;color:#999;font-size:0.8em;padding:0.5rem 0;border-top:1px solid #eee;">Copyright 2026 IDS</div>
+<div style="text-align:center;color:#595959;font-size:0.8em;padding:0.5rem 0;border-top:1px solid #eee;">{{ t('Copyright 2026 IDS') }}</div>
+</main>
 </body>
 </html>

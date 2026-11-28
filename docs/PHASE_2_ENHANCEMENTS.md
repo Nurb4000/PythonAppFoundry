@@ -25,7 +25,7 @@ security-relevant (notably F3 group restrictions).
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
 | F2 | Multi-tenancy decision (honest relabel: routing scaffold only) | Done | `docs: state tenancy scope honestly and add routing tests` |
-| P3 | i18n framework and systematic a11y | Pending | — |
+| P3 | i18n framework and shared-layout a11y baseline | Done | `feat: add i18n framework and accessibility baseline` |
 
 ## Verification log
 
@@ -69,6 +69,10 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_tenant_routing.py -q` (after F2) | 3 passed |
 | 2026-11-28 | `python -m pytest -q` (after F2) | 335 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F2) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_i18n_a11y.py tests/test_url_smoke.py -q` (after P3) | 10 passed |
+| 2026-11-28 | `python -m pytest -q` (after P3) | 343 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after P3) | no issues |
+| 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` (after P3) | 0 |
 
 ## Operational notes
 
@@ -145,3 +149,12 @@ _Updated after each commit with commands and results._
   were corrected, and `docs/TENANCY_SCOPE.md` records the decision and the work
   true isolation would require. Do not deploy multiple untrusted organizations
   against one installation expecting separation.
+- P3 adds a dependency-free i18n framework: JSON catalogs in
+  `app/translations`, `?lang=` plus session and `Accept-Language` selection,
+  and key-text fallback. `DEFAULT_LOCALE`/`SUPPORTED_LOCALES` configure it;
+  locales are normalized before any file access. The admin bar, auth screens,
+  and shared shells are translated (English/Spanish), while DB-authored module
+  templates remain in their authored language. All full-page templates now
+  carry `lang`/`dir`, a skip link before navigation, a `<main>` landmark, and
+  `static/a11y.css` (focus rings, contrast, labels, status roles, reduced
+  motion). See `docs/I18N_A11Y.md` for the exact scope and limits.
