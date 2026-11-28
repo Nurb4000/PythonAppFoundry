@@ -7,6 +7,7 @@ import threading
 import time
 import traceback
 import smtplib
+import urllib.request
 from email.mime.text import MIMEText
 from io import StringIO
 
@@ -226,6 +227,87 @@ def _get_setting_safe(key, default=''):
     return Setting.get(key, default)
 
 
+def _api_config():
+    """Read outbound-HTTP policy with a safe fallback outside app context."""
+    try:
+        from flask import current_app
+        config = current_app.config
+    except RuntimeError:
+        import os
+        config = {
+            'API_ALLOWED_HOSTS': os.environ.get('API_ALLOWED_HOSTS', ''),
+            'API_ALLOW_PRIVATE_NETWORKS': (
+                os.environ.get('API_ALLOW_PRIVATE_NETWORKS', 'false').lower() == 'true'
+            ),
+            'API_ALLOW_INSECURE_SSL': (
+                os.environ.get('API_ALLOW_INSECURE_SSL', 'false').lower() == 'true'
+            ),
+            'API_MAX_RESPONSE_BYTES': int(
+                os.environ.get('API_MAX_RESPONSE_BYTES', str(5 * 1024 * 1024))
+            ),
+        }
+    return config
+
+
+def _validate_api_url(url):
+    """Block SSRF destinations: non-HTTP schemes, credentials and private IPs.
+
+    DNS is resolved here and every resolved address is checked, so a hostname
+    pointing at 127.0.0.1 or the cloud metadata service cannot be used to reach
+    internal services (Phase 1, S8).
+    """
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https'):
+        raise ValueError(f'URL scheme "{parsed.scheme}" is not allowed')
+    if parsed.username or parsed.password:
+        raise ValueError('Credentials in URLs are not allowed')
+    host = parsed.hostname
+    if not host:
+        raise ValueError('URL must include a hostname')
+
+    config = _api_config()
+    allowed_hosts = [
+        h.strip().lower() for h in str(config.get('API_ALLOWED_HOSTS', '')).split(',')
+        if h.strip()
+    ]
+    if allowed_hosts:
+        host_lower = host.lower()
+        if not any(host_lower == a or host_lower.endswith('.' + a)
+                   for a in allowed_hosts):
+            raise ValueError(f'Host "{host}" is not in API_ALLOWED_HOSTS')
+
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f'Could not resolve host "{host}": {exc}')
+
+    allow_private = bool(config.get('API_ALLOW_PRIVATE_NETWORKS', False))
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0])
+        if (address.is_loopback or address.is_private or address.is_link_local
+                or address.is_reserved or address.is_multicast
+                or address.is_unspecified):
+            if not allow_private:
+                raise ValueError(
+                    f'Destination "{host}" resolves to internal address '
+                    f'{address}; set API_ALLOW_PRIVATE_NETWORKS=true to allow'
+                )
+    return parsed
+
+
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validate every redirect target against the SSRF policy."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_api_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _call_api(method='GET', url=None, headers=None, json=None, data=None,
               timeout=30, retries=3, backoff=2, verify_ssl=True):
     """Centralized HTTP client with retry and error handling.
@@ -239,12 +321,12 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
         timeout: request timeout in seconds (default 30)
         retries: number of retries on failure (default 3)
         backoff: exponential backoff multiplier in seconds (default 2)
-        verify_ssl: Verify SSL certificates (default True). Set False to skip verification.
+        verify_ssl: Certificate verification is mandatory unless the deployment
+            explicitly sets API_ALLOW_INSECURE_SSL=true.
 
     Returns:
         dict with keys: status_code, headers (dict), body (parsed JSON or raw text), elapsed_ms
     """
-    import urllib.request
     import urllib.error
     import json as _json
     import time as _time
@@ -252,6 +334,14 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
 
     if url is None:
         raise ValueError('url is required')
+
+    config = _api_config()
+    if not verify_ssl and not config.get('API_ALLOW_INSECURE_SSL', False):
+        raise ValueError('SSL verification cannot be disabled for script API calls')
+    # Validate before any request (and before retries) so SSRF attempts fail
+    # immediately rather than sleeping through a retry loop.
+    _validate_api_url(url)
+    max_bytes = int(config.get('API_MAX_RESPONSE_BYTES', 5 * 1024 * 1024))
 
     t0 = _time.time()
 
@@ -268,13 +358,16 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
         else:
             body_bytes = data
 
-    # Set up SSL context with verification
-    ssl_ctx = None
+    # Verify certificates by default; unverified TLS is an explicit,
+    # deployment-wide opt-in. Redirects go through the same validation.
     if verify_ssl:
-        try:
-            ssl_ctx = _ssl.create_default_context()
-        except Exception:
-            pass
+        ssl_ctx = _ssl.create_default_context()
+    else:
+        ssl_ctx = _ssl._create_unverified_context()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=ssl_ctx),
+        _ValidatingRedirectHandler(),
+    )
 
     last_error = None
     for attempt in range(1 + retries):
@@ -284,38 +377,25 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
                 for k, v in headers.items():
                     req.add_header(k, v)
 
-            if ssl_ctx:
-                with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
-                    raw = resp.read()
-                    content_type = resp.headers.get('Content-Type', '')
-                    if 'application/json' in content_type:
-                        body = _json.loads(raw.decode('utf-8'))
-                    else:
-                        body = raw.decode('utf-8', errors='replace')
+            with opener.open(req, timeout=timeout) as resp:
+                raw = resp.read(max_bytes + 1)
+                if len(raw) > max_bytes:
+                    raise ValueError(
+                        f'API response exceeds {max_bytes} byte limit'
+                    )
+                content_type = resp.headers.get('Content-Type', '')
+                if 'application/json' in content_type:
+                    body = _json.loads(raw.decode('utf-8'))
+                else:
+                    body = raw.decode('utf-8', errors='replace')
 
-                    elapsed = int((_time.time() - t0) * 1000)
-                    return {
-                        'status_code': resp.status,
-                        'headers': dict(resp.headers),
-                        'body': body,
-                        'elapsed_ms': elapsed,
-                    }
-            else:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    raw = resp.read()
-                    content_type = resp.headers.get('Content-Type', '')
-                    if 'application/json' in content_type:
-                        body = _json.loads(raw.decode('utf-8'))
-                    else:
-                        body = raw.decode('utf-8', errors='replace')
-
-                    elapsed = int((_time.time() - t0) * 1000)
-                    return {
-                        'status_code': resp.status,
-                        'headers': dict(resp.headers),
-                        'body': body,
-                        'elapsed_ms': elapsed,
-                    }
+                elapsed = int((_time.time() - t0) * 1000)
+                return {
+                    'status_code': resp.status,
+                    'headers': dict(resp.headers),
+                    'body': body,
+                    'elapsed_ms': elapsed,
+                }
 
         except urllib.error.HTTPError as e:
             last_error = e

@@ -13,7 +13,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | C2 | Real Alembic baseline; `hmac_secret` migration; remove startup `create_all()`; schema-parity test | Pending | — |
 | S2 | Close script sandbox escape; make trust model explicit | Done | `fix(security): validate script AST before execution` |
 | S7 | Require token/HMAC on webhooks; global async concurrency cap | Pending | — |
-| S8 | Block SSRF in script `call_api()` | Pending | — |
+| S8 | Block SSRF in script `call_api()` | Done | `fix(security): block SSRF in script call_api()` |
 | C3 | Gunicorn lifecycle and single scheduler owner | Pending | — |
 | C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Pending | — |
 | C7/C8 | Async status/cancellation normalization | Pending | — |
@@ -34,6 +34,7 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py tests/test_script_runner.py -q` (after S9) | 15 passed |
 | 2026-11-28 | `python -m pytest -q` (after S9) | 226 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py tests/test_script_runner.py tests/test_sandbox_guard.py tests/test_webhook_hmac.py -q` (after S2) | 40 passed |
+| 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after S8) | 14 passed |
 
 ## Deferred to Phase 2
 

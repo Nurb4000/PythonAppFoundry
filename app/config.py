@@ -84,3 +84,16 @@ class Config:
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))
         self.AI_TEMPERATURE = float(os.environ.get('AI_TEMPERATURE', '0.7'))
+        # Outbound HTTP from scripts (Phase 1, S8). Private/loopback/link-local
+        # destinations are blocked by default; API_ALLOWED_HOSTS can further
+        # restrict destinations to an explicit comma-separated host allowlist.
+        self.API_ALLOWED_HOSTS = os.environ.get('API_ALLOWED_HOSTS', '')
+        self.API_ALLOW_PRIVATE_NETWORKS = os.environ.get(
+            'API_ALLOW_PRIVATE_NETWORKS', 'false'
+        ).lower() == 'true'
+        self.API_ALLOW_INSECURE_SSL = os.environ.get(
+            'API_ALLOW_INSECURE_SSL', 'false'
+        ).lower() == 'true'
+        self.API_MAX_RESPONSE_BYTES = int(
+            os.environ.get('API_MAX_RESPONSE_BYTES', str(5 * 1024 * 1024))
+        )
