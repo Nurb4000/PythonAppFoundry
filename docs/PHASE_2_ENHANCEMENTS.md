@@ -17,7 +17,7 @@ security-relevant (notably F3 group restrictions).
 | F3 | Bundle schema v2: preserve group restrictions, flags, BPMN, and version fidelity | Done | `feat: preserve module fidelity across bundle and version round-trips` |
 | F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Pending | — |
 | F5 | Audit policy matrix and missing audit events | Pending | — |
-| F6 | OpenAPI generated from live routes and aligned auth | Pending | — |
+| F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
 | F7 | Wire structured logging or remove the claim | Pending | — |
 | F8 | Webhook idempotency and email outbox | Pending | — |
 | F10 | General per-IP/per-key rate limits | Pending | — |
@@ -36,6 +36,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_bundle.py tests/test_versioning.py -q` (after F3) | 20 passed |
 | 2026-11-28 | `python -m pytest -q` (after F3) | 277 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` | no issues |
+| 2026-11-28 | `python -m pytest tests/test_openapi.py -q` (after F6) | 5 passed |
+| 2026-11-28 | `python -m pytest -q` (after F6) | 282 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F6) | no issues |
 
 ## Operational notes
 
@@ -46,3 +49,8 @@ _Updated after each commit with commands and results._
 - Group restrictions in bundles are exported as group names where possible.
   Orphaned IDs are exported as `id:<n>` and unresolved names as `name:<name>`
   so import fails closed instead of granting unintended access.
+- The OpenAPI document is generated from `app.url_map` plus enabled module
+  routes. `/__api` operations accept a session cookie or `X-API-Key`, admin
+  and developer routes require a session, and webhooks document their
+  per-trigger token/HMAC credential. The empty `admin_openapi` blueprint was
+  removed, so `/__admin/__api` no longer appears as a phantom prefix.
