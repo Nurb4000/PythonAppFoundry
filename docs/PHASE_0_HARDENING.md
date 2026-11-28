@@ -11,7 +11,7 @@ across sessions. Remaining phases are intentionally out of scope.
 | S1 | Eliminate double-render Jinja SSTI in admin views | Done | `fix(critical): eliminate double-render SSTI in admin views` |
 | C1 | Restore `/__api/queries/<id>/run` and `/__api/openapi.json` (undefined names) | Done | `fix(api): restore broken endpoints (C1/F1)` |
 | F1 | Fix broken dead-letter count in `/__api/metrics` | Done | `fix(api): restore broken endpoints (C1/F1)` |
-| T1 | Read config per app instance; isolate tests from repo `data.db` | Pending | — |
+| T1 | Read config per app instance; isolate tests from repo `data.db` | Done | `fix(config): read env per app and isolate pytest` |
 | S3 | Fail closed on weak `SECRET_KEY`; remove debug/dev-server defaults | Pending | — |
 | S4 | Escape username in injected admin bar | Pending | — |
 | S6 | Require authentication for group-restricted dynamic routes | Pending | — |
@@ -25,6 +25,7 @@ _Updated after each commit with the commands that were run and their results._
 | 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` | 3 passed |
 | 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` (after C1/F1) | 7 passed |
 | 2026-11-28 | `python -m flake8 app/routes/api.py app/services/openapi.py --select=F821` | exit 0 (no undefined names) |
+| 2026-11-28 | `python -m pytest -q` (after T1) | **210 passed, 1 skipped** (was 36–42 failed) |
 
 ## Follow-ups explicitly deferred to Phase 1+
 

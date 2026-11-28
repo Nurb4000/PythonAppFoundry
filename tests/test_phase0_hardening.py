@@ -85,3 +85,22 @@ class TestApiEndpointsRestored:
         assert resp.status_code == 200
         set_count.assert_called_once()
         assert set_count.call_args.args[0] >= 1
+
+
+class TestConfigIsPerApp:
+    """T1: environment config must be read at app creation, not import."""
+
+    def test_config_reads_env_on_each_instantiation(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.setenv('DATABASE_URL', 'sqlite:////tmp/phase0-first.db')
+        first = Config()
+        monkeypatch.setenv('DATABASE_URL', 'sqlite:////tmp/phase0-second.db')
+        second = Config()
+
+        assert first.SQLALCHEMY_DATABASE_URI == 'sqlite:////tmp/phase0-first.db'
+        assert second.SQLALCHEMY_DATABASE_URI == 'sqlite:////tmp/phase0-second.db'
+
+    def test_test_app_is_bound_to_its_temp_database(self, app):
+        assert app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite:///')
+        assert 'test.db' in app.config['SQLALCHEMY_DATABASE_URI']

@@ -4,6 +4,8 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, current_user
 from flask_migrate import Migrate
 
+from app.config import Config
+
 db = SQLAlchemy()
 login_manager = LoginManager()
 migrate = Migrate()
@@ -49,7 +51,7 @@ def _apply_inline_migrations(inspector):
 def create_app(config_class=None):
     import time as _time
     app = Flask(__name__)
-    app.config.from_object('app.config.Config')
+    app.config.from_object(Config())
     app.config['_start_time'] = _time.time()
 
     if config_class:
