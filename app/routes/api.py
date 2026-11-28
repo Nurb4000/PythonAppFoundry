@@ -9,10 +9,23 @@ from app.models import Module, User, Route, Script, Form, ScheduledTask, Trigger
 from app.services.audit import log_event, log_permission_denied
 from app.services.bundle import export_module, import_module
 from app.services.csrf import csrf_protect
+from app.services.rate_limiter import enforce_general_limit, general_api_limiter
 from app.services.sql_builder import validate_read_only
 
 api_bp = Blueprint('api', __name__)
 logger = logging.getLogger(__name__)
+
+
+@api_bp.before_request
+def _general_api_limit():
+    """Apply the broad per-user/IP ceiling to API routes (F10).
+
+    Webhooks keep their own per-slug limiter and are exempt here to avoid
+    counting a single delivery twice.
+    """
+    if request.path.startswith('/__api/webhook/'):
+        return None
+    return enforce_general_limit(general_api_limiter, 'api')
 
 
 def _authenticated_user():

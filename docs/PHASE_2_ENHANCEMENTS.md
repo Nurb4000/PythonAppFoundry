@@ -20,7 +20,7 @@ security-relevant (notably F3 group restrictions).
 | F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
 | F7 | Wire structured logging or remove the claim | Done | `feat: wire opt-in structured logging` |
 | F8 | Webhook idempotency and email outbox | Pending | — |
-| F10 | General per-IP/per-key rate limits | Pending | — |
+| F10 | General per-IP/per-key rate limits | Done | `feat: add general rate limits for API and admin surfaces` |
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
@@ -58,6 +58,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after T4–T7) | 309 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after T4–T7) | no issues |
 | 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` | 0 |
+| 2026-11-28 | `python -m pytest tests/test_rate_limits.py -q` (after F10) | 9 passed |
+| 2026-11-28 | `python -m pytest -q` (after F10) | 318 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F10) | no issues |
 
 ## Operational notes
 
@@ -102,3 +105,12 @@ _Updated after each commit with commands and results._
   coverage floor, blocking correctness lint rules, a Docker build, and
   report-only Bandit/pip-audit scans. The remaining full-baseline style debt
   is reported but non-blocking; six F811 shadowing defects were fixed now.
+- General DB-backed ceilings now apply to `/__api` and `/__admin`, keyed by
+  authenticated user or client IP. Defaults are 300/min and 3000/hour for API,
+  600/min and 6000/hour for admin; `0` disables a window and
+  `GENERAL_RATE_LIMIT_ENABLED=false` disables both surfaces. Webhook deliveries
+  are exempt because they already have a per-slug limiter, and API keys retain
+  their own stricter per-key limits. Exceeded limits return JSON 429 with
+  `Retry-After` and an audited event. A DB outage fails open for these general
+  ceilings only; auth, webhook, and per-key limits remain independently
+  enforced. Test fixtures clear the shared rate-limit table between tests.

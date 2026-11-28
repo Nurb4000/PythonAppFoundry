@@ -269,6 +269,93 @@ class WebhookRateLimiter:
         return False, ''
 
 
+class GeneralRateLimiter:
+    """Broad per-principal request limits for privileged HTTP surfaces (F10).
+
+    Authentication endpoints already have their own limits and every API key
+    carries per-key windows. This limiter closes the remaining gap: a general
+    ceiling for ``/__api`` and ``/__admin`` requests, keyed by authenticated
+    user when available and by client IP otherwise. Enforcement uses the same
+    atomic DB check as the other limiters, so Gunicorn workers and replicas
+    share one budget.
+    """
+
+    def __init__(self, scope, minute_config_key, hour_config_key):
+        self.scope = scope
+        self.minute_config_key = minute_config_key
+        self.hour_config_key = hour_config_key
+
+    def _identity(self):
+        from flask import request
+        from flask_login import current_user
+
+        try:
+            if current_user.is_authenticated:
+                return f'user:{current_user.id}'
+        except Exception:
+            pass
+        return f'ip:{request.remote_addr or "unknown"}'
+
+    def evaluate(self):
+        """Return ``(limited, retry_after, identity)`` or ``None`` if disabled.
+
+        A database failure fails open (with a warning) for these general
+        ceilings; the security-critical auth, webhook, and per-key limits
+        remain independently enforced.
+        """
+        from flask import current_app
+
+        if not current_app.config.get('GENERAL_RATE_LIMIT_ENABLED', True):
+            return None
+
+        identity = self._identity()
+        key = f'general:{self.scope}:{identity}'
+        windows = [
+            (60, int(current_app.config.get(self.minute_config_key, 0) or 0)),
+            (3600, int(current_app.config.get(self.hour_config_key, 0) or 0)),
+        ]
+        if not any(maximum > 0 for _, maximum in windows):
+            return None
+        try:
+            limited, remaining = atomic_check_and_record(key, windows)
+        except Exception as exc:
+            logger.warning('General rate-limit check failed for %s: %s', key, exc)
+            db_session = current_app.extensions.get('sqlalchemy')
+            if db_session is not None:
+                try:
+                    db_session.session.rollback()
+                except Exception:
+                    pass
+            return None
+        return limited, max(1, int(remaining or 0) + 1), identity
+
+
+def enforce_general_limit(limiter, audit_scope):
+    """Blueprint ``before_request`` helper; return a 429 response when limited."""
+    result = limiter.evaluate()
+    if not result or not result[0]:
+        return None
+
+    _, retry_after, identity = result
+    from flask import jsonify
+
+    from app.services.audit import log_event
+    log_event(
+        'rate_limit_exceeded', 'access',
+        details=f'scope={audit_scope}; identity={identity}; retry_after={retry_after}',
+    )
+    response = jsonify({'error': 'Too many requests', 'retry_after': retry_after})
+    response.status_code = 429
+    response.headers['Retry-After'] = str(retry_after)
+    return response
+
+
 # Module-level singleton instances (backwards-compatible imports)
 _rate_limiter = SimpleRateLimiter(max_attempts=5, window_seconds=300)
 _webhook_limiter = WebhookRateLimiter(max_per_minute=30, max_per_hour=600)
+general_api_limiter = GeneralRateLimiter(
+    'api', 'API_RATE_LIMIT_PER_MINUTE', 'API_RATE_LIMIT_PER_HOUR'
+)
+general_admin_limiter = GeneralRateLimiter(
+    'admin', 'ADMIN_RATE_LIMIT_PER_MINUTE', 'ADMIN_RATE_LIMIT_PER_HOUR'
+)

@@ -1,4 +1,5 @@
 from flask import Blueprint, request, redirect, url_for, abort, jsonify, flash, Response
+from app.services.rate_limiter import enforce_general_limit, general_admin_limiter
 from app.services.scheduler import refresh_tasks
 from app.services.csrf import csrf_protect, csrf_token
 from app.services.validation import validate_slug, validate_route_slug, validate_cron_expression
@@ -22,6 +23,13 @@ from app.models import User, Module, Route, Script, Form, ScheduledTask, Trigger
 from app.services.script_runner import execute_script
 
 admin_bp = Blueprint('admin', __name__)
+
+
+@admin_bp.before_request
+def _general_admin_limit():
+    """Apply the broad per-user/IP ceiling to admin routes (F10)."""
+    return enforce_general_limit(general_admin_limiter, 'admin')
+
 
 # Re-export utilities for use in this file
 admin_required = _admin_required

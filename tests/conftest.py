@@ -53,6 +53,15 @@ def app_context(app):
         yield app
 
 
+@pytest.fixture(autouse=True)
+def _clear_rate_limit_attempts(app):
+    """Keep rate-limit windows deterministic across tests (Phase 2, F10)."""
+    with app.app_context():
+        from app.models import RateLimitAttempt
+        _db.session.query(RateLimitAttempt).delete()
+        _db.session.commit()
+
+
 @pytest.fixture
 def clean_db(app):
     """Drop and recreate all tables before the test."""

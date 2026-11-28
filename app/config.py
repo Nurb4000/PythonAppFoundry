@@ -94,6 +94,24 @@ class Config:
         self.BACKUP_AUTO_INTERVAL_MINUTES = int(
             os.environ.get('BACKUP_AUTO_INTERVAL_MINUTES', '0')
         )
+        # General request limits for the privileged /__api and /__admin
+        # surfaces (Phase 2, F10). These complement, not replace, the stricter
+        # per-key and auth/webhook limits. Set 0 to disable a window.
+        self.GENERAL_RATE_LIMIT_ENABLED = os.environ.get(
+            'GENERAL_RATE_LIMIT_ENABLED', 'true'
+        ).strip().lower() in ('1', 'true', 'yes')
+        self.API_RATE_LIMIT_PER_MINUTE = int(
+            os.environ.get('API_RATE_LIMIT_PER_MINUTE', '300')
+        )
+        self.API_RATE_LIMIT_PER_HOUR = int(
+            os.environ.get('API_RATE_LIMIT_PER_HOUR', '3000')
+        )
+        self.ADMIN_RATE_LIMIT_PER_MINUTE = int(
+            os.environ.get('ADMIN_RATE_LIMIT_PER_MINUTE', '600')
+        )
+        self.ADMIN_RATE_LIMIT_PER_HOUR = int(
+            os.environ.get('ADMIN_RATE_LIMIT_PER_HOUR', '6000')
+        )
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))
