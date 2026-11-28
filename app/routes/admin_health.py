@@ -1,5 +1,4 @@
-from flask import Blueprint, request, redirect, url_for, flash, jsonify
-from app.services.csrf import csrf_protect
+from flask import Blueprint
 from app.services.admin_utils import admin_required, render_admin
 import os
 import time
@@ -20,12 +19,12 @@ def health_page():
     from app.services.credential_store import _get_key_path
     from app.models import ScriptExecution, Setting
     import shutil
-    
+
     now = time.time()
-    
+
     # Calculate uptime from app config
     uptime = now - current_app.config.get('_start_time', now)
-    
+
     # Scheduler status
     scheduler = get_scheduler()
     scheduler_status = {'status': 'ok', 'jobs': 0}
@@ -34,7 +33,7 @@ def health_page():
     else:
         scheduler_status['status'] = 'warning'
         scheduler_status['message'] = 'not initialized'
-    
+
     # Async executor status
     async_status = {'status': 'ok', 'pending_tasks': 0, 'max_workers': _max_workers}
     if _pool:
@@ -59,23 +58,23 @@ def health_page():
         except Exception:
             async_status['status'] = 'ok'
             async_status['message'] = 'idle (will initialize on first webhook/task)'
-    
+
     # Dead letter queue
     dlq = get_dead_letter_queue()
     dlq_status = {'count': len(dlq), 'status': 'ok' if len(dlq) == 0 else 'warning'}
-    
+
     # Script execution stats
     queued_count = ScriptExecution.query.filter_by(status='queued').count()
     running_count = ScriptExecution.query.filter_by(status='running').count()
     error_count = ScriptExecution.query.filter_by(status='error').count()
-    
+
     exec_status = {
         'queued': queued_count,
         'running': running_count,
         'error': error_count,
         'status': 'ok' if error_count == 0 else 'warning'
     }
-    
+
     # Credential store
     cred_status = {'status': 'ok'}
     try:
@@ -88,16 +87,16 @@ def health_page():
     except Exception as e:
         cred_status['status'] = 'error'
         cred_status['message'] = str(e)
-    
+
     # Filesystem
     upload_dir = os.path.join(current_app.instance_path, 'uploads')
     backup_dir = os.path.join(current_app.instance_path, 'backups')
-    
+
     try:
         disk_usage = shutil.disk_usage('/')
         uploads_writable = os.access(upload_dir, os.W_OK) if os.path.exists(upload_dir) else False
         backups_writable = os.access(backup_dir, os.W_OK) if os.path.exists(backup_dir) else False
-        
+
         fs_status = {
             'uploads_writable': uploads_writable,
             'backups_writable': backups_writable,
@@ -108,7 +107,7 @@ def health_page():
             'upload_dir': upload_dir,
             'backup_dir': backup_dir
         }
-        
+
         if not uploads_writable:
             fs_status['status'] = 'error'
             fs_status['message'] = f'uploads directory not writable: {upload_dir}'
@@ -120,7 +119,7 @@ def health_page():
             fs_status['message'] = f'disk usage high: {fs_status["disk_usage_percent"]}%'
     except Exception as e:
         fs_status = {'status': 'error', 'message': f'filesystem check failed: {str(e)}'}
-    
+
     # IMAP status
     imap_status = {'configured': False, 'status': 'ok'}
     try:
@@ -128,7 +127,7 @@ def health_page():
             imap_status['configured'] = True
     except Exception:
         imap_status['status'] = 'unknown'
-    
+
     # Database
     db_status = {'status': 'ok'}
     try:
@@ -137,7 +136,7 @@ def health_page():
     except Exception as e:
         db_status['status'] = 'error'
         db_status['message'] = str(e)
-    
+
     health_data = {
         'timestamp': datetime.now(timezone.utc).isoformat(),
         'uptime_seconds': round(uptime, 1),
@@ -154,7 +153,7 @@ def health_page():
             'imap': imap_status,
         }
     }
-    
+
     # Determine overall status
     statuses = [c['status'] for c in health_data['components'].values()]
     if 'error' in statuses:
@@ -163,5 +162,5 @@ def health_page():
         health_data['overall_status'] = 'degraded'
     else:
         health_data['overall_status'] = 'healthy'
-    
+
     return render_admin('System Health', 'admin/health/index.html', health=health_data)

@@ -1,6 +1,4 @@
 """Tests for API request/response logging."""
-import json
-import pytest
 
 
 class TestApiLogging:
@@ -24,7 +22,7 @@ class TestApiLogging:
         from app.models import ApiLog
 
         # Make a request to an API endpoint (follow redirects)
-        resp = client.get('/__api/openapi.json', follow_redirects=True)
+        client.get('/__api/openapi.json', follow_redirects=True)
 
         # Check that a log entry was created
         logs = ApiLog.query.filter_by(path='/__api/openapi.json').all()
@@ -35,7 +33,7 @@ class TestApiLogging:
         """API log should record the HTTP method."""
         from app.models import ApiLog
 
-        resp = client.post('/__api/webhook/test-endpoint', json={'data': 'test'})
+        client.post('/__api/webhook/test-endpoint', json={'data': 'test'})
         logs = ApiLog.query.filter_by(path='/__api/webhook/test-endpoint').all()
         assert len(logs) >= 1
         assert logs[-1].method == 'POST'
@@ -45,7 +43,7 @@ class TestApiLogging:
         from app.models import ApiLog
 
         # 404 for non-existent webhook
-        resp = client.get('/__api/webhook/nonexistent')
+        client.get('/__api/webhook/nonexistent')
         logs = ApiLog.query.filter_by(path='/__api/webhook/nonexistent').all()
         assert len(logs) >= 1
         assert logs[-1].status_code == 404
@@ -54,7 +52,7 @@ class TestApiLogging:
         """API log should record request duration."""
         from app.models import ApiLog
 
-        resp = client.get('/__api/openapi.json')
+        client.get('/__api/openapi.json')
         logs = ApiLog.query.filter_by(path='/__api/openapi.json').all()
         assert len(logs) >= 1
         assert logs[-1].duration_ms is not None
@@ -64,7 +62,7 @@ class TestApiLogging:
         """API log should record the client IP."""
         from app.models import ApiLog
 
-        resp = client.get('/__api/openapi.json')
+        client.get('/__api/openapi.json')
         logs = ApiLog.query.filter_by(path='/__api/openapi.json').all()
         assert len(logs) >= 1
         # Test client uses 127.0.0.1
@@ -74,7 +72,7 @@ class TestApiLogging:
         """API log should record the request body for JSON requests."""
         from app.models import ApiLog
 
-        resp = client.post('/__api/webhook/test-endpoint', json={'key': 'value'})
+        client.post('/__api/webhook/test-endpoint', json={'key': 'value'})
         logs = ApiLog.query.filter_by(path='/__api/webhook/test-endpoint').all()
         assert len(logs) >= 1
         assert 'key' in logs[-1].request_body or 'value' in logs[-1].request_body
@@ -83,7 +81,7 @@ class TestApiLogging:
         """API log should record the response summary."""
         from app.models import ApiLog
 
-        resp = client.get('/__api/openapi.json')
+        client.get('/__api/openapi.json')
         logs = ApiLog.query.filter_by(path='/__api/openapi.json').all()
         assert len(logs) >= 1
         # OpenAPI response should contain some JSON content

@@ -1,5 +1,4 @@
 """Tests for script sandbox sensitive table guard."""
-import pytest
 
 
 class TestSensitiveTableGuard:

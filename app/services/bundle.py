@@ -1,6 +1,5 @@
 import logging
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
 
 from slugify import slugify
 
@@ -375,9 +374,9 @@ def import_module(xml_str, update_existing=False, module_id=None,
                 auth_required=r_elem.get('auth_required', 'false').lower() == 'true',
                 allowed_groups=_import_allowed_groups(r_elem),
                 script_id=script_map[r_elem.get('script', '')].id
-                         if r_elem.get('script') in script_map else None,
+                if r_elem.get('script') in script_map else None,
                 form_id=form_map[r_elem.get('form', '')].id
-                        if r_elem.get('form') in form_map else None,
+                if r_elem.get('form') in form_map else None,
             )
             db.session.add(route)
 
@@ -391,7 +390,7 @@ def import_module(xml_str, update_existing=False, module_id=None,
                 cron_expression=t_elem.get('schedule', '0 0 * * *'),
                 enabled=_bundle_bool(t_elem, 'enabled', True),
                 script_id=script_map[t_elem.get('script', '')].id
-                         if t_elem.get('script') in script_map else None,
+                if t_elem.get('script') in script_map else None,
             )
             db.session.add(task)
 
@@ -411,7 +410,7 @@ def import_module(xml_str, update_existing=False, module_id=None,
                 auth_token=auth_token,
                 hmac_secret=hmac_secret,
                 script_id=script_map[tg_elem.get('script', '')].id
-                         if tg_elem.get('script') in script_map else None,
+                if tg_elem.get('script') in script_map else None,
             )
             db.session.add(trigger)
 

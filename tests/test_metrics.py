@@ -1,5 +1,4 @@
 """Tests for Prometheus metrics endpoint."""
-import pytest
 
 
 class TestMetricsEndpoint:
@@ -22,7 +21,10 @@ class TestMetricsEndpoint:
         # Should contain HELP and TYPE comments
         assert '# HELP' in body or '# TYPE' in body
         # Should contain at least one metric line
-        lines = [l for l in body.split('\n') if l and not l.startswith('#')]
+        lines = [
+            line for line in body.split('\n')
+            if line and not line.startswith('#')
+        ]
         assert len(lines) >= 0  # May be empty on first request
 
     def test_http_requests_total_metric(self, logged_in_client):

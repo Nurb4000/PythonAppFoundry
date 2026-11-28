@@ -1,7 +1,7 @@
 """Admin routes for route management."""
 from flask import Blueprint, request, redirect, url_for, flash, jsonify
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import developer_or_admin_required, list_view, render_admin
+from app.services.admin_utils import developer_or_admin_required, list_view, render_admin, get_or_404
 from app.services.validation import validate_route_slug
 from app import db
 from app.models import Route, Module, Script, Form, Group
@@ -13,7 +13,8 @@ routes_bp = Blueprint('routes', __name__)
 @routes_bp.route('/')
 @developer_or_admin_required
 def list_routes():
-    return list_view(Route, 'routes', ['id', 'slug', 'methods', 'auth_required', 'title'], 'admin.routes.edit_route', 'admin.routes.new_route', show_view=True, has_module=True)
+    return list_view(Route, 'routes', ['id', 'slug', 'methods', 'auth_required', 'title'],
+                     'admin.routes.edit_route', 'admin.routes.new_route', show_view=True, has_module=True)
 
 
 @routes_bp.route('/new', methods=['GET', 'POST'])
@@ -39,19 +40,29 @@ def new_route():
         # Group restrictions imply authentication (S6); keep stored routes
         # consistent with the dynamic-route enforcement.
         auth_required = 'auth_required' in request.form or bool(allowed)
-        r = Route(module_id=int(request.form['module_id']), slug=slug, methods=request.form.get('methods', 'GET'), script_id=int(request.form['script_id']) if request.form.get('script_id') else None, form_id=int(request.form['form_id']) if request.form.get('form_id') else None, auth_required=auth_required, allowed_groups=allowed, title=request.form.get('title', ''))
+        script_id = (
+            int(request.form['script_id']) if request.form.get('script_id') else None
+        )
+        form_id = int(request.form['form_id']) if request.form.get('form_id') else None
+        r = Route(
+            module_id=int(request.form['module_id']), slug=slug,
+            methods=request.form.get('methods', 'GET'), script_id=script_id,
+            form_id=form_id, auth_required=auth_required,
+            allowed_groups=allowed, title=request.form.get('title', ''),
+        )
         db.session.add(r)
         db.session.commit()
         log_audit('create', 'route', r.id, r.slug)
         return redirect(url_for('admin.routes.list_routes'))
-    return render_admin('New Route', 'admin/routes/new.html', modules=modules, scripts=scripts, forms=forms, groups=groups)
+    return render_admin('New Route', 'admin/routes/new.html', modules=modules,
+                        scripts=scripts, forms=forms, groups=groups)
 
 
 @routes_bp.route('/edit/<int:id>', methods=['GET', 'POST'])
 @developer_or_admin_required
 @csrf_protect
 def edit_route(id):
-    r = Route.query.get_or_404(id)
+    r = get_or_404(Route, id)
     modules = db.session.query(Module).all()
     scripts = db.session.query(Script).all()
     forms = db.session.query(Form).all()
@@ -79,7 +90,8 @@ def edit_route(id):
         log_audit('edit', 'route', r.id, r.slug)
         return redirect(url_for('admin.routes.list_routes'))
     allowed_ids = set(r.allowed_groups.split(',') if r.allowed_groups else [])
-    return render_admin('Edit Route', 'admin/routes/edit.html', r=r, modules=modules, scripts=scripts, forms=forms, groups=groups, allowed_ids=allowed_ids)
+    return render_admin('Edit Route', 'admin/routes/edit.html', r=r, modules=modules,
+                        scripts=scripts, forms=forms, groups=groups, allowed_ids=allowed_ids)
 
 
 @routes_bp.route('/ask-ai', methods=['POST'])

@@ -13,12 +13,25 @@ from datetime import datetime as _datetime, timezone as _tz
 from functools import wraps
 
 from flask import abort, current_app, render_template, request, Response
-import csv, io
+import csv
+import io
 
 from app import db
-from app.models import Module, Setting
+from app.models import Module
 from app.services.audit import log_permission_denied
 from app.services.exporters import EXPORT_FORMATS
+
+
+def get_or_404(model, ident):
+    """Fetch by primary key with the modern Session API.
+
+    Flask-SQLAlchemy's ``Model.query.get_or_404`` delegates to the legacy
+    ``Query.get()`` and emits a deprecation warning; use this instead.
+    """
+    obj = db.session.get(model, ident)
+    if obj is None:
+        abort(404)
+    return obj
 
 
 def _deny(reason):
@@ -30,6 +43,7 @@ def _deny(reason):
 def admin_required(f):
     """Decorator: only admins can access."""
     from flask_login import login_required, current_user
+
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
@@ -43,6 +57,7 @@ def admin_csrf_required(f):
     """Decorator: admin role + CSRF validation on POST/PUT/PATCH/DELETE."""
     from flask_login import login_required, current_user
     from app.services.csrf import validate_csrf_token
+
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
@@ -61,6 +76,7 @@ def admin_csrf_required(f):
 def developer_or_admin_required(f):
     """Decorator: admins and developers can access."""
     from flask_login import login_required, current_user
+
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
@@ -74,6 +90,7 @@ def dev_or_admin_csrf_required(f):
     """Decorator: admin/developer role + CSRF validation on POST/PUT/PATCH/DELETE."""
     from flask_login import login_required, current_user
     from app.services.csrf import validate_csrf_token
+
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
@@ -131,8 +148,10 @@ def _describe_cron(expr):
 
 class AttrProxy:
     """Proxy that converts model objects to attribute-accessible dicts for templates."""
+
     def __init__(self, obj):
         self._obj = obj
+
     def __getattr__(self, name):
         if name == '_module_name':
             mod = getattr(self._obj, 'module', None)
@@ -150,9 +169,6 @@ class AttrProxy:
             else:
                 val = val.replace(tzinfo=_tz.utc).astimezone().replace(tzinfo=None)
         return str(val or '')
-
-
-
 
 
 def render_admin(title, content_template, **kwargs):
@@ -216,25 +232,25 @@ def list_view(model, name_plural, columns, edit_endpoint, new_endpoint, show_vie
     modules = db.session.query(Module).order_by(Module.name).all() if has_module else []
 
     content = render_template('admin/list.html',
-        columns=columns,
-        rows=[AttrProxy(r) for r in rows],
-        new_url=current_app.url_for(new_endpoint),
-        edit_url=current_app.url_for(edit_endpoint, id=0).rsplit('/', 1)[0],
-        show_view=show_view,
-        has_module=has_module,
-        modules=modules,
-        selected_module_id=selected_module_id,
-        sort_col=sort_col,
-        sort_order=sort_order,
-        page=page,
-        per_page=per_page,
-        total=total,
-        total_pages=total_pages,
-    )
+                              columns=columns,
+                              rows=[AttrProxy(r) for r in rows],
+                              new_url=current_app.url_for(new_endpoint),
+                              edit_url=current_app.url_for(edit_endpoint, id=0).rsplit('/', 1)[0],
+                              show_view=show_view,
+                              has_module=has_module,
+                              modules=modules,
+                              selected_module_id=selected_module_id,
+                              sort_col=sort_col,
+                              sort_order=sort_order,
+                              page=page,
+                              per_page=per_page,
+                              total=total,
+                              total_pages=total_pages,
+                              )
     return render_template('admin/base.html',
-        title=name_plural.title(),
-        content=content,
-    )
+                           title=name_plural.title(),
+                           content=content,
+                           )
 
 
 def _export_csv(name_plural, columns, rows, has_module):

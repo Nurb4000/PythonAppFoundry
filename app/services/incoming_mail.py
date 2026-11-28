@@ -2,7 +2,6 @@ import imaplib
 import email as email_lib
 from email.header import decode_header
 import logging
-from datetime import datetime, timezone
 
 from app import db
 from app.models import IncomingEmail, Setting

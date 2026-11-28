@@ -79,8 +79,8 @@ def generate_metrics() -> str:
         for method, statuses in _http_requests_total.items():
             for status, count in statuses.items():
                 lines.append(
-                    f'# HELP http_requests_total Total HTTP requests by method and status.'
-                    f'\\n# TYPE http_requests_total counter'
+                    '# HELP http_requests_total Total HTTP requests by method and status.'
+                    '\\n# TYPE http_requests_total counter'
                 )
                 lines.append(
                     f'http_requests_total{{method="{_sanitize_label(method)}",'
@@ -96,8 +96,8 @@ def generate_metrics() -> str:
             p50 = sorted(durations)[len(durations) // 2]
             p99 = sorted(durations)[int(len(durations) * 0.99)]
             lines.append(
-                f'# HELP http_request_duration_seconds HTTP request duration.'
-                f'\\n# TYPE http_request_duration_seconds gauge'
+                '# HELP http_request_duration_seconds HTTP request duration.'
+                '\\n# TYPE http_request_duration_seconds gauge'
             )
             safe_path = _sanitize_label(path)
             lines.append(
@@ -117,8 +117,8 @@ def generate_metrics() -> str:
     with _lock:
         count = _active_requests['count']
     lines.append(
-        f'# HELP http_active_requests Currently active HTTP requests.'
-        f'\\n# TYPE http_active_requests gauge'
+        '# HELP http_active_requests Currently active HTTP requests.'
+        '\\n# TYPE http_active_requests gauge'
     )
     lines.append(f'http_active_requests {count} {timestamp}')
 
@@ -126,8 +126,8 @@ def generate_metrics() -> str:
     with _lock:
         for source_type, count in _script_executions_total.items():
             lines.append(
-                f'# HELP script_executions_total Total script executions by type.'
-                f'\\n# TYPE script_executions_total counter'
+                '# HELP script_executions_total Total script executions by type.'
+                '\\n# TYPE script_executions_total counter'
             )
             lines.append(
                 f'script_executions_total{{source_type="{_sanitize_label(source_type)}"}} '
@@ -138,8 +138,8 @@ def generate_metrics() -> str:
     with _lock:
         dlq_count = _dead_letter_total['count']
     lines.append(
-        f'# HELP dead_letter_queue_size Current dead letter queue size.'
-        f'\\n# TYPE dead_letter_queue_size gauge'
+        '# HELP dead_letter_queue_size Current dead letter queue size.'
+        '\\n# TYPE dead_letter_queue_size gauge'
     )
     lines.append(f'dead_letter_queue_size {dlq_count} {timestamp}')
 

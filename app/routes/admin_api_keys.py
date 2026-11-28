@@ -7,7 +7,7 @@ from app.services.api_key import (
     create_api_key, validate_api_key, revoke_api_key,
     rotate_api_key, list_api_keys, get_api_key,
 )
-from app.models import ApiKey, Module
+from app.models import Module
 from app.services.audit import log_audit
 from app import db
 

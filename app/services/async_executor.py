@@ -9,11 +9,11 @@ import faulthandler
 import logging
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from flask import current_app
 from app import db
-from app.models import Script, ScriptExecution, Setting
+from app.models import ScriptExecution, Setting
 from app.services.script_runner import execute_script
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def _reserve_execution(app, source_type, source_name, script, correlation_id):
 
     cap = int(app.config.get('ASYNC_MAX_CONCURRENT_EXECUTIONS', 50))
     stale_after = int(app.config.get('ASYNC_STALE_AFTER_SECONDS', 300))
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     if stale_after > 0:
         db.session.execute(
@@ -199,7 +199,7 @@ def _run_script(app, execution_id, script, extra_globals):
             watchdog_thread.start()
 
         execution.status = 'running'
-        execution.started_at = datetime.utcnow()
+        execution.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
         db.session.commit()
 
         timeout_message = f'Async execution timed out after {timeout}s'
@@ -235,7 +235,7 @@ def _run_script(app, execution_id, script, extra_globals):
             watchdog_done.set()
             if watchdog_thread is not None:
                 watchdog_thread.join(timeout=1)
-            execution.completed_at = datetime.utcnow()
+            execution.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
             if execution.started_at:
                 execution.duration_ms = int(
                     (execution.completed_at - execution.started_at).total_seconds() * 1000

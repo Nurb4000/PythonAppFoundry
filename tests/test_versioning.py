@@ -1,5 +1,4 @@
 """Tests for module versioning (snapshot, rollback, diff)."""
-import pytest
 
 
 class TestVersionCreation:
@@ -32,7 +31,6 @@ class TestVersionRestore:
     def test_restore_to_previous_version(self, app_context, sample_module):
         """Restoring a version should update the module to that state."""
         from app.services.versioning import create_version, restore_version
-        from app.models import Module
 
         # Create initial version
         v1 = create_version(sample_module.id, comment='v1', user_id=1)
@@ -50,7 +48,7 @@ class TestVersionRestore:
         restore_version(v1.id)
 
         # Reload from DB
-        m = Module.query.get(sample_module.id)
+        m = _db.session.get(type(sample_module), sample_module.id)
         assert m.name == 'Test Module'  # Original name restored
 
     def test_restore_preserves_route_group_restrictions(self, app_context,

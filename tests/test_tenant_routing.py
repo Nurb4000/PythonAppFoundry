@@ -53,11 +53,11 @@ class TestTenantRoutingScope:
         try:
             with app.test_request_context('/acme/page'):
                 set_current_tenant(get_tenant_by_path_prefix('acme'))
-                assert Module.query.get(sample_module.id) is not None
+                assert db.session.get(Module, sample_module.id) is not None
             with app.test_request_context('/globex/page'):
                 set_current_tenant(get_tenant_by_path_prefix('globex'))
                 # Same global row is visible: routing is not isolation.
-                assert Module.query.get(sample_module.id) is not None
+                assert db.session.get(Module, sample_module.id) is not None
         finally:
             state.tenants.pop('acme', None)
             state.tenants.pop('globex', None)

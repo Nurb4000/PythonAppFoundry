@@ -1,6 +1,4 @@
 """Tests for per-key API rate limiting."""
-import json
-import pytest
 
 
 class TestApiKeyRateLimiting:
@@ -65,8 +63,7 @@ class TestApiKeyRateLimiting:
     def test_rate_limit_enforcement(self, app_context, clean_db):
         """API key should be rate limited after exceeding per-minute limit."""
         from app.services.api_key import create_api_key, validate_api_key
-        from app.models import User, ApiKey, RateLimitAttempt
-        from datetime import timedelta
+        from app.models import User
 
         user = User(username='rate_test', password_hash='$2b$12$dummy',
                     role='admin', is_active=True, is_approved=True)
@@ -111,8 +108,7 @@ class TestApiKeyRateLimiting:
     def test_per_hour_limit_enforcement(self, app_context, clean_db):
         """API key should be rate limited after exceeding per-hour limit."""
         from app.services.api_key import create_api_key, validate_api_key
-        from app.models import User, ApiKey, RateLimitAttempt
-        from datetime import timedelta
+        from app.models import User
 
         user = User(username='rate_test', password_hash='$2b$12$dummy',
                     role='admin', is_active=True, is_approved=True)

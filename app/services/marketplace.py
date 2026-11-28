@@ -18,7 +18,7 @@ def list_available_modules():
     """List all available modules in the marketplace."""
     ensure_marketplace_dir()
     modules = []
-    
+
     for json_file in MARKETPLACE_DIR.glob('*.json'):
         try:
             with open(json_file) as f:
@@ -28,7 +28,7 @@ def list_available_modules():
                 modules.append(module_info)
         except (json.JSONDecodeError, IOError) as e:
             logger.warning(f'Failed to read marketplace entry {json_file}: {e}')
-    
+
     return sorted(modules, key=lambda m: m.get('name', ''))
 
 
@@ -37,7 +37,7 @@ def get_module_info(slug):
     json_file = MARKETPLACE_DIR / f'{slug}.json'
     if not json_file.exists():
         return None
-    
+
     try:
         with open(json_file) as f:
             return json.load(f)
@@ -49,7 +49,7 @@ def get_module_info(slug):
 def publish_module(slug, name, description, version, author, xml_path, tags=None):
     """Publish a module to the marketplace."""
     ensure_marketplace_dir()
-    
+
     marketplace_entry = {
         'slug': slug,
         'name': name,
@@ -60,11 +60,11 @@ def publish_module(slug, name, description, version, author, xml_path, tags=None
         'published_at': datetime.now(timezone.utc).isoformat(),
         'xml_source': xml_path,
     }
-    
+
     json_file = MARKETPLACE_DIR / f'{slug}.json'
     with open(json_file, 'w') as f:
         json.dump(marketplace_entry, f, indent=2)
-    
+
     logger.info(f'Published module to marketplace: {slug}')
     return marketplace_entry
 

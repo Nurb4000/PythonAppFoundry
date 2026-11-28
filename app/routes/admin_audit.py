@@ -1,6 +1,5 @@
 from flask import Blueprint, request
 from app.services.admin_utils import admin_required, render_admin
-from app.services.audit import log_audit
 from app import db
 from app.models import AuditLog
 
@@ -27,19 +26,20 @@ def list_audit():
     logs = q.order_by(AuditLog.created_at.desc()).limit(limit).all()
 
     entity_types = db.session.query(AuditLog.entity_type).distinct().order_by(AuditLog.entity_type).all()
-    users = db.session.query(AuditLog.user_name).distinct().filter(AuditLog.user_name != '').order_by(AuditLog.user_name).all()
+    users = db.session.query(AuditLog.user_name).distinct().filter(
+        AuditLog.user_name != '').order_by(AuditLog.user_name).all()
     actions = db.session.query(AuditLog.action).distinct().order_by(AuditLog.action).all()
 
     content = render_admin('Audit Log', 'admin/audit/list.html',
-        logs=logs,
-        entity_types=[t[0] for t in entity_types],
-        users=[u[0] for u in users],
-        actions=[a[0] for a in actions],
-        current_entity_type=entity_type,
-        current_user_filter=user_filter,
-        current_action_filter=action_filter,
-        limit=limit,
-    )
+                           logs=logs,
+                           entity_types=[t[0] for t in entity_types],
+                           users=[u[0] for u in users],
+                           actions=[a[0] for a in actions],
+                           current_entity_type=entity_type,
+                           current_user_filter=user_filter,
+                           current_action_filter=action_filter,
+                           limit=limit,
+                           )
     # render_admin() already wraps the page in admin/base.html; wrapping it a
     # second time produced a nested document (and a second template pass).
     return content

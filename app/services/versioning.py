@@ -1,10 +1,9 @@
 import difflib
 import logging
-from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 
 from app import db
-from app.models import Module, ModuleVersion, User
+from app.models import Module, ModuleVersion
 from app.services.bundle import export_module
 
 logger = logging.getLogger(__name__)
@@ -86,7 +85,7 @@ def restore_version(version_id):
             version.snapshot_xml, update_existing=True, module_id=module.id,
             preserve_version=True,
         )
-        
+
         # Update the module's version to match the restored version
         restored_module.version = version.version_number
         db.session.commit()
@@ -159,16 +158,16 @@ def _compare_text_content(old_elem, new_elem, child_tag):
 
 def _line_diff(old_text, new_text, context=3):
     """Produce a unified diff between two strings, returning list of (type, line) tuples.
-    
+
     type is one of: 'same', 'old_only', 'new_only'
     Returns empty list if texts are identical.
     """
     old_lines = old_text.splitlines(keepends=True)
     new_lines = new_text.splitlines(keepends=True)
-    
+
     if old_lines == new_lines:
         return []
-    
+
     result = []
     diff = difflib.unified_diff(
         old_lines, new_lines,
@@ -190,7 +189,7 @@ def _line_diff(old_text, new_text, context=3):
 def _diff_collection(old_root, new_root, collection_tag, name_attr, text_child=None, sub_elements=None):
     """
     Compare a named collection of elements between two module roots.
-    
+
     Returns dict with 'added', 'removed', 'modified' keys.
     - added: list of element names that exist in new but not old
     - removed: list of element names that exist in old but not new
@@ -245,7 +244,7 @@ def _diff_collection(old_root, new_root, collection_tag, name_attr, text_child=N
 def structured_diff_versions(version_id_1, version_id_2):
     """
     Produce a structured, categorized diff between two module versions.
-    
+
     Returns a dict with sections: metadata, scripts, routes, forms, templates,
     scheduled_tasks, triggers, query_reports, credentials, requirements.
     Each section has 'added', 'removed', 'modified' lists.
@@ -259,7 +258,7 @@ def structured_diff_versions(version_id_1, version_id_2):
     root1 = _parse_xml_safe(v1.snapshot_xml)
     root2 = _parse_xml_safe(v2.snapshot_xml)
 
-    if not root1 or not root2:
+    if root1 is None or root2 is None:
         raise ValueError('Failed to parse version XML snapshots')
 
     diff = {
@@ -524,7 +523,7 @@ def structured_diff_versions(version_id_1, version_id_2):
 def validate_restore_dependencies(version_id):
     """
     Validate that restoring a version won't break dependencies.
-    
+
     Scans the snapshot XML for references to other modules by slug.
     Returns a dict with:
       - 'safe': bool, whether restore is safe

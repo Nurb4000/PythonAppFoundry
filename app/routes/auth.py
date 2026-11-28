@@ -1,6 +1,6 @@
 from urllib.parse import urlparse, urljoin
 
-from flask import Blueprint, request, redirect, url_for, render_template, flash, session as flask_session
+from flask import Blueprint, request, redirect, url_for, render_template
 from flask_login import login_user, logout_user, login_required, current_user
 import bcrypt
 
@@ -13,15 +13,6 @@ from app.services.csrf import csrf_protect
 auth_bp = Blueprint('auth', __name__, url_prefix='/__auth')
 
 
-
-
-
-
-
-
-
-
-
 @auth_bp.route('/register', methods=['GET', 'POST'])
 @csrf_protect
 def register():
@@ -30,7 +21,7 @@ def register():
 
     if disabled:
         return render_template('auth/register.html',
-            error='Registration is currently disabled.', success=None)
+                               error='Registration is currently disabled.', success=None)
 
     if request.method == 'POST':
         # Rate limiting on registration attempts
@@ -39,25 +30,26 @@ def register():
         if limited:
             log_event('register_rejected', 'auth', details='reason=rate_limited')
             return render_template('auth/register.html',
-                error=f'Too many registration attempts. Please try again in {int(remaining)} seconds.', 
-                success=None)
-        
+                                   error=f'Too many registration attempts. Please try again in {
+                                       int(remaining)} seconds.',
+                                   success=None)
+
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
         confirm = request.form.get('confirm', '')
         if not username or not password:
             return render_template('auth/register.html',
-                error='Username and password are required.', success=None)
+                                   error='Username and password are required.', success=None)
         if password != confirm:
             return render_template('auth/register.html',
-                error='Passwords do not match.', success=None)
+                                   error='Passwords do not match.', success=None)
         if len(password) < 8:
             return render_template('auth/register.html',
-                error='Password must be at least 8 characters.', success=None)
+                                   error='Password must be at least 8 characters.', success=None)
         existing = db.session.query(User).filter_by(username=username).first()
         if existing:
             return render_template('auth/register.html',
-                error='Username already taken.', success=None)
+                                   error='Username already taken.', success=None)
         pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
         approved = not require_approval
         user = User(username=username, password_hash=pw_hash, role='user',
@@ -73,7 +65,7 @@ def register():
         else:
             msg = 'Account created. You can now log in.'
         return render_template('auth/register.html',
-            success=msg, error=None)
+                               success=msg, error=None)
     return render_template('auth/register.html', success=None, error=None)
 
 
@@ -81,6 +73,7 @@ def register():
 @login_required
 def profile():
     return render_template('auth/profile.html')
+
 
 def _is_safe_url(target):
     ref_url = urlparse(request.host_url)
@@ -102,9 +95,9 @@ def login():
         if limited:
             log_event('login_failure', 'auth', details='reason=rate_limited')
             return render_template('auth/login.html',
-                error=f'Too many login attempts. Please try again in {int(remaining)} seconds.',
-                registration_disabled=registration_disabled,
-                oauth_providers=oauth_providers)
+                                   error=f'Too many login attempts. Please try again in {int(remaining)} seconds.',
+                                   registration_disabled=registration_disabled,
+                                   oauth_providers=oauth_providers)
 
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
@@ -161,8 +154,8 @@ def logout():
 def setup():
     if db.session.query(User).count() > 0:
         return render_template('auth/setup.html',
-            error='Setup already completed. A user already exists.',
-            success=None, username='')
+                               error='Setup already completed. A user already exists.',
+                               success=None, username='')
 
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -170,24 +163,24 @@ def setup():
         confirm = request.form.get('confirm', '')
         if not username or not password:
             return render_template('auth/setup.html',
-                error='Username and password are required.',
-                success=None, username=username)
+                                   error='Username and password are required.',
+                                   success=None, username=username)
         if password != confirm:
             return render_template('auth/setup.html',
-                error='Passwords do not match.',
-                success=None, username=username)
+                                   error='Passwords do not match.',
+                                   success=None, username=username)
         if len(password) < 8:
             return render_template('auth/setup.html',
-                error='Password must be at least 8 characters.',
-                success=None, username=username)
+                                   error='Password must be at least 8 characters.',
+                                   success=None, username=username)
         pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
         user = User(username=username, password_hash=pw_hash, role='admin')
         db.session.add(user)
         db.session.commit()
         log_event('setup', 'auth', entity_id=user.id, entity_name=username)
         return render_template('auth/setup.html',
-            success=f'User "{username}" created. You can now log in.',
-            error=None, username=username)
+                               success=f'User "{username}" created. You can now log in.',
+                               error=None, username=username)
 
     username = request.args.get('username', 'admin')
     return render_template('auth/setup.html', success=None, error=None, username=username)

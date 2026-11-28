@@ -10,7 +10,7 @@ require.
 """
 import logging
 from functools import wraps
-from flask import request, g
+from flask import g
 
 logger = logging.getLogger(__name__)
 

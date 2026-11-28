@@ -28,7 +28,6 @@ class TestModuleImport:
     def test_import_minimal_module(self, app_context, clean_db):
         """Import a minimal valid module XML."""
         from app.services.bundle import import_module
-        from app.models import Module
 
         xml_str = '''<?xml version="1.0" encoding="UTF-8"?>
 <module name="Imported" slug="imported-test" version="1.0.0" author="Test">
@@ -42,7 +41,7 @@ class TestModuleImport:
     def test_import_with_script(self, app_context, clean_db):
         """Import a module containing a script."""
         from app.services.bundle import import_module
-        from app.models import Module, Script
+        from app.models import Script
 
         xml_str = '''<?xml version="1.0" encoding="UTF-8"?>
 <module name="WithScript" slug="with-script" version="1.0.0" author="Test">

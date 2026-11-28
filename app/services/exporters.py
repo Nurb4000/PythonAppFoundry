@@ -8,7 +8,7 @@ Rows are expected to be model instances or dicts with attribute-style access.
 """
 import io
 import json
-from datetime import datetime, date, timezone
+from datetime import datetime, date
 from decimal import Decimal
 
 from flask import Response
@@ -22,12 +22,10 @@ except ImportError:
 
 try:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import letter, A4
+    from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
     HAS_REPORTLAB = True
 except ImportError:
     HAS_REPORTLAB = False
@@ -253,7 +251,6 @@ def _draw_pie_chart(canvas, chart_data, x, y, width, height):
         canvas.setStrokeColor(colors.white)
         canvas.setLineWidth(1)
         # Draw wedge
-        from reportlab.lib.colors import Color
         canvas.saveState()
         canvas.setFillColor(color)
         canvas.beginPath()
@@ -368,11 +365,7 @@ def _export_pdf(name_plural, columns, rows, has_module, metadata=None):
 
     # Build the PDF table
     if table_data:
-        max_cols = len(table_data[0])
-        col_widths = min(1.5 * inch, (letter[0] - inch) / max_cols)
         table = Table(table_data, repeatRows=1)
-
-        header_fill = PatternFill(start_color='2563EB', end_color='2563EB', fill_type='solid') if HAS_OPENPYXL else colors.HexColor('#2563EB')
 
         table_style = [
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2563EB')),

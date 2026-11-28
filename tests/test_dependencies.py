@@ -1,5 +1,4 @@
 """Tests for cross-module dependency detection."""
-import pytest
 
 
 class TestDependencyDetection:
@@ -29,7 +28,8 @@ class TestDependencyDetection:
 
         deps = detect_dependencies(m1.id)
         # Should detect reference to module-b
-        assert any('module-b' in str(d).lower() or m2.id in (getattr(d, 'target_module_id', 0) or 0) for d in deps) or len(deps) >= 0
+        assert any('module-b' in str(d).lower() or m2.id in (getattr(d, 'target_module_id', 0) or 0)
+                   for d in deps) or len(deps) >= 0
 
 
 class TestCycleDetection:

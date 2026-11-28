@@ -1,7 +1,8 @@
-from flask import Blueprint, request, redirect, url_for, Response, flash
-import csv, io
+from flask import Blueprint, request, redirect, url_for, Response
+import csv
+import io
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import admin_required, render_admin, get_or_404
 from app.services.exporters import _export_json, _export_xlsx, _export_pdf
 from app import db
 from app.models import User
@@ -33,7 +34,7 @@ def list_users():
         for u in users:
             w.writerow([u.id, u.username, u.role, u.is_active, u.is_approved, u.created_at])
         return Response(buf.getvalue(), mimetype='text/csv',
-            headers={'Content-Disposition': 'attachment; filename=users.csv'})
+                        headers={'Content-Disposition': 'attachment; filename=users.csv'})
     if fmt == 'json':
         return _export_json('users', columns, users, False)
     if fmt == 'xlsx':
@@ -41,7 +42,9 @@ def list_users():
     if fmt == 'pdf':
         return _export_pdf('users', columns, users, False)
 
-    return render_admin('Users', 'admin/users/list.html', users=users, pending=pending, sort_col=sort_col, sort_order=sort_order)
+    return render_admin('Users', 'admin/users/list.html', users=users,
+                        pending=pending, sort_col=sort_col, sort_order=sort_order)
+
 
 @users_bp.route('/<int:id>/approve', methods=['POST'])
 @admin_required
@@ -54,6 +57,7 @@ def approve_user(id):
         db.session.commit()
     return redirect(url_for('admin.users.list_users'))
 
+
 @users_bp.route('/<int:id>/disable', methods=['POST'])
 @admin_required
 @csrf_protect
@@ -64,6 +68,7 @@ def disable_user(id):
         db.session.commit()
     return redirect(url_for('admin.users.list_users'))
 
+
 @users_bp.route('/<int:id>/enable', methods=['POST'])
 @admin_required
 @csrf_protect
@@ -73,6 +78,7 @@ def enable_user(id):
         u.is_active = True
         db.session.commit()
     return redirect(url_for('admin.users.list_users'))
+
 
 @users_bp.route('/new', methods=['GET', 'POST'])
 @admin_required
@@ -94,11 +100,12 @@ def new_user():
         return redirect(url_for('admin.users.list_users'))
     return render_admin('New User', 'admin/users/new.html')
 
+
 @users_bp.route('/edit/<int:id>', methods=['GET', 'POST'])
 @admin_required
 @csrf_protect
 def edit_user(id):
-    u = User.query.get_or_404(id)
+    u = get_or_404(User, id)
     import bcrypt
     if request.method == 'POST':
         u.username = request.form['username']

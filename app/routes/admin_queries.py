@@ -1,17 +1,16 @@
 from flask import Blueprint, request, redirect, url_for, render_template, flash, jsonify, Response
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import developer_or_admin_required, render_admin, render_admin_html
+from app.services.admin_utils import developer_or_admin_required, render_admin, render_admin_html, get_or_404
 from app.services.exporters import _export_json, _export_xlsx, _export_pdf
 from app import db
 from app.models import Module, QueryReport
 from app.services.audit import log_audit
-from app.services.sql_builder import describe_tables, natural_language_to_sql, validate_sql, build_visual_query, build_query_with_joins
+from app.services.sql_builder import (
+    describe_tables, natural_language_to_sql, validate_sql,
+    build_visual_query, build_query_with_joins,
+)
 
 queries_bp = Blueprint('queries', __name__)
-
-
-
-
 
 
 @queries_bp.route('/')
@@ -63,17 +62,21 @@ def new_query():
         log_audit('create', 'query', q.id, q.name)
         flash(f'Query "{q.name}" created')
         return redirect(url_for('admin.queries.edit_query', id=q.id))
-    q = QueryReport(module_id=modules[0].id if modules else 0, name='', description='', sql='SELECT * FROM modules LIMIT 10', chart_type='none',
-                    label_column='', data_columns='', chart_title='',
-                    schedule_cron='', email_to='', email_subject='')
-    return render_admin('New Query', 'admin/queries/form.html', q=q, modules=modules, action=url_for('admin.queries.new_query'))
+    q = QueryReport(
+        module_id=modules[0].id if modules else 0, name='', description='',
+        sql='SELECT * FROM modules LIMIT 10', chart_type='none',
+        label_column='', data_columns='', chart_title='',
+        schedule_cron='', email_to='', email_subject='',
+    )
+    return render_admin('New Query', 'admin/queries/form.html', q=q,
+                        modules=modules, action=url_for('admin.queries.new_query'))
 
 
 @queries_bp.route('/<int:id>', methods=['GET', 'POST'])
 @developer_or_admin_required
 @csrf_protect
 def edit_query(id):
-    q = QueryReport.query.get_or_404(id)
+    q = get_or_404(QueryReport, id)
     modules = db.session.query(Module).order_by(Module.name).all()
     if request.method == 'POST':
         q.module_id = int(request.form.get('module_id', q.module_id))
@@ -91,14 +94,15 @@ def edit_query(id):
         log_audit('edit', 'query', q.id, q.name)
         flash('Query updated')
         return redirect(url_for('admin.queries.edit_query', id=q.id))
-    return render_admin('Edit: ' + q.name, 'admin/queries/form.html', q=q, modules=modules, action=url_for('admin.queries.edit_query', id=q.id))
+    return render_admin('Edit: ' + q.name, 'admin/queries/form.html', q=q, modules=modules,
+                        action=url_for('admin.queries.edit_query', id=q.id))
 
 
 @queries_bp.route('/<int:id>/delete', methods=['POST'])
 @developer_or_admin_required
 @csrf_protect
 def delete_query(id):
-    q = QueryReport.query.get_or_404(id)
+    q = get_or_404(QueryReport, id)
     name = q.name
     db.session.delete(q)
     db.session.commit()
@@ -110,7 +114,7 @@ def delete_query(id):
 @queries_bp.route('/<int:id>/run')
 @developer_or_admin_required
 def run_query(id):
-    q = QueryReport.query.get_or_404(id)
+    q = get_or_404(QueryReport, id)
     import time as _t
     t0 = _t.time()
     error = None
@@ -154,10 +158,10 @@ def run_query(id):
         duration = int((_t.time() - t0) * 1000)
         error = str(e)
     html = render_template('admin/queries/result.html',
-        columns=columns, rows=rows, duration=duration, error=error,
-        chart_type=q.chart_type if q.chart_type != 'none' else None,
-        chart_labels=chart_labels, chart_datasets=chart_datasets,
-        chart_title=q.chart_title, q=q)
+                           columns=columns, rows=rows, duration=duration, error=error,
+                           chart_type=q.chart_type if q.chart_type != 'none' else None,
+                           chart_labels=chart_labels, chart_datasets=chart_datasets,
+                           chart_title=q.chart_title, q=q)
     return render_admin_html('Results: ' + q.name, html)
 
 
@@ -165,7 +169,7 @@ def run_query(id):
 @developer_or_admin_required
 def export_query(id):
     """Export query results in the requested format (json, xlsx, pdf)."""
-    q = QueryReport.query.get_or_404(id)
+    q = get_or_404(QueryReport, id)
     fmt = request.args.get('format', 'json')
     if fmt not in ('json', 'xlsx', 'pdf'):
         return Response('Unsupported format', status=400)
@@ -349,17 +353,23 @@ def query_builder():
     return_url = request.args.get('return', '')
     loaded_query = None
     if load_id:
-        loaded_query = db.session.query(QueryReport.id, QueryReport.name, QueryReport.sql, QueryReport.chart_type, QueryReport.label_column, QueryReport.data_columns, QueryReport.chart_title).filter_by(id=load_id).first()
+        loaded_query = db.session.query(
+            QueryReport.id, QueryReport.name, QueryReport.sql,
+            QueryReport.chart_type, QueryReport.label_column,
+            QueryReport.data_columns, QueryReport.chart_title,
+        ).filter_by(id=load_id).first()
         if not loaded_query:
             loaded_query = None
-    return render_admin('SQL Builder', 'admin/queries/builder.html', modules=modules, loaded_query=loaded_query, return_url=return_url)
+    return render_admin('SQL Builder', 'admin/queries/builder.html', modules=modules,
+                        loaded_query=loaded_query, return_url=return_url)
 
 
 @queries_bp.route('/my_queries')
 @developer_or_admin_required
 def my_queries():
     """Return JSON list of saved query reports for the import dropdown."""
-    qrs = db.session.query(QueryReport.id, QueryReport.name, QueryReport.sql, QueryReport.description).order_by(QueryReport.name).all()
+    qrs = db.session.query(QueryReport.id, QueryReport.name, QueryReport.sql,
+                           QueryReport.description).order_by(QueryReport.name).all()
     return jsonify([{'id': r.id, 'name': r.name, 'sql': r.sql, 'description': r.description or ''} for r in qrs])
 
 

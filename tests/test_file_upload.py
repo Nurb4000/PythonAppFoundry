@@ -30,7 +30,7 @@ class TestMimeTypeValidation:
 
     def test_allowed_image_types(self, app_context):
         """Common image types should be allowed."""
-        from app.services.file_upload import _validate_mime_type, _get_allowed_mimes
+        from app.services.file_upload import _get_allowed_mimes
         allowed = _get_allowed_mimes()
         assert 'image/png' in allowed
         assert 'image/jpeg' in allowed

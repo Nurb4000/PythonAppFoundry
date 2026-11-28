@@ -32,6 +32,7 @@ from app.routes.admin_api_keys import api_keys_bp
 from app.routes.admin_api_logs import api_logs_bp
 from app.routes.admin_oauth import oauth_admin_bp
 
+
 def register_admin_blueprints(admin_bp: Blueprint):
     """Register all admin sub-blueprints with the main admin blueprint."""
     admin_bp.register_blueprint(modules_bp, url_prefix='/modules')

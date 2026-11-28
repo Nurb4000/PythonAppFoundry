@@ -1,6 +1,5 @@
 """Tests for Alembic migration framework."""
 import os
-import pytest
 
 
 class TestMigrationFramework:
@@ -84,7 +83,7 @@ class TestMigrationFramework:
         from app import _apply_inline_migrations, db as _db
         from sqlalchemy import inspect as sa_inspect
 
-        inspector = sa_inspect(_db.get_engine())
+        inspector = sa_inspect(_db.engine)
         # Should not raise
         _apply_inline_migrations(inspector)
 
@@ -106,7 +105,7 @@ class TestMigrationFramework:
 
         with app.app_context():
             upgrade(directory='migrations')
-            inspector = sa_inspect(_db.get_engine())
+            inspector = sa_inspect(_db.engine)
             actual_tables = set(inspector.get_table_names())
             assert 'alembic_version' in actual_tables
 

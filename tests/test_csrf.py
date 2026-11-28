@@ -1,5 +1,4 @@
 """Tests for CSRF protection on admin routes."""
-import pytest
 
 
 class TestCSRFProtection:
@@ -16,7 +15,6 @@ class TestCSRFProtection:
 
     def test_admin_post_with_valid_csrf_succeeds(self, logged_in_client):
         """POST to admin route with valid CSRF token should succeed."""
-        from app.services.csrf import generate_csrf_token
 
         # Generate a token and store it in the session
         with logged_in_client.session_transaction() as sess:

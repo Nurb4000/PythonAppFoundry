@@ -3,10 +3,10 @@ from flask import Blueprint, request, redirect, url_for, render_template, flash,
 from flask_login import current_user
 from app.services.csrf import csrf_protect
 from app.services.validation import validate_slug
-from app.services.admin_utils import developer_or_admin_required, admin_required, create_auto_version, render_admin
+from app.services.admin_utils import developer_or_admin_required, admin_required, render_admin, get_or_404
 from app.services.scheduler import refresh_tasks
 from app import db
-from app.models import Module, Route, Script, Form, ScheduledTask, Trigger, QueryReport
+from app.models import Module, Script
 from app.services.audit import log_audit
 from app.services.async_executor import submit_import, get_import_job
 
@@ -99,14 +99,14 @@ def list_modules():
         return _export_csv('modules', ['id', 'name', 'slug', 'version', 'author', 'enabled', 'created_at'], rows, False)
 
     content = render_template('admin/modules/list.html',
-        modules=rows, dep_counts=dep_counts,
-        new_url=url_for('admin.modules.new_module'),
-        edit_url=url_for('admin.modules.edit_module', id=0).rsplit('/', 1)[0],
-        export_url=url_for('api.api_export', slug='').replace('//export', ''),
-        chat_url=url_for('chat.refine_module', id=0).rsplit('/', 1)[0],
-        delete_url=url_for('admin.modules.delete_module', id=0).rsplit('/', 1)[0],
-        bpmn_url=url_for('bpmn.designer', module_id=0).replace('module_id=0', 'module_id='),
-        sort_col=sort_col, sort_order=sort_order)
+                              modules=rows, dep_counts=dep_counts,
+                              new_url=url_for('admin.modules.new_module'),
+                              edit_url=url_for('admin.modules.edit_module', id=0).rsplit('/', 1)[0],
+                              export_url=url_for('api.api_export', slug='').replace('//export', ''),
+                              chat_url=url_for('chat.refine_module', id=0).rsplit('/', 1)[0],
+                              delete_url=url_for('admin.modules.delete_module', id=0).rsplit('/', 1)[0],
+                              bpmn_url=url_for('bpmn.designer', module_id=0).replace('module_id=0', 'module_id='),
+                              sort_col=sort_col, sort_order=sort_order)
     return render_template('admin/base.html', title='Modules', content=content)
 
 
@@ -120,7 +120,8 @@ def new_module():
         if not valid:
             flash(f'Slug validation failed: {err}', 'error')
             return redirect(url_for('admin.modules.new_module'))
-        m = Module(name=request.form['name'], slug=slug, description=request.form.get('description', ''), version=request.form.get('version', '1.0.0'), author=request.form.get('author', ''))
+        m = Module(name=request.form['name'], slug=slug, description=request.form.get(
+            'description', ''), version=request.form.get('version', '1.0.0'), author=request.form.get('author', ''))
         db.session.add(m)
         db.session.commit()
         log_audit('create', 'module', m.id, m.name)
@@ -135,7 +136,7 @@ NEW_MODULE_TEMPLATE_REMOVED = True
 @developer_or_admin_required
 @csrf_protect
 def edit_module(id):
-    m = Module.query.get_or_404(id)
+    m = get_or_404(Module, id)
     if request.method == 'POST':
         m.name = request.form['name']
         m.slug = request.form['slug']
@@ -159,7 +160,7 @@ EDIT_MODULE_TEMPLATE_REMOVED = True
 @developer_or_admin_required
 @csrf_protect
 def delete_module(id):
-    m = Module.query.get_or_404(id)
+    m = get_or_404(Module, id)
     name = m.name
     if m.is_system:
         flash(f'Cannot delete system module "{name}". It is required by the platform.')
@@ -171,7 +172,8 @@ def delete_module(id):
     # GET only renders a confirmation page; deletion happens on a
     # CSRF-protected POST (Phase 1, S14).
     if request.method == 'GET':
-        return render_admin(f'Delete Module: {name}', 'admin/modules/delete_confirm.html', name=name, dependencies=dependencies)
+        return render_admin(f'Delete Module: {name}',
+                            'admin/modules/delete_confirm.html', name=name, dependencies=dependencies)
     from app.models import DynamicTableRegistry
     dyn_tables = {r.table_name for r in DynamicTableRegistry.query.filter_by(module_id=m.id)}
     if not dyn_tables:
@@ -197,16 +199,26 @@ def delete_module(id):
                     table.drop(bind, checkfirst=True)
                     db.metadata.remove(table)
     DynamicTableRegistry.query.filter_by(module_id=m.id).delete()
-    for route in m.routes.all(): db.session.delete(route)
-    for script in m.scripts.all(): db.session.delete(script)
-    for form in m.forms.all(): db.session.delete(form)
-    for tpl in m.templates.all(): db.session.delete(tpl)
-    for task in m.scheduled_tasks.all(): db.session.delete(task)
-    for trigger in m.triggers.all(): db.session.delete(trigger)
-    for credential in m.credentials.all(): db.session.delete(credential)
-    for version in m.versions.all(): db.session.delete(version)
-    for dep in m.dependencies_from.all(): db.session.delete(dep)
-    for dep in m.dependencies_to.all(): db.session.delete(dep)
+    for route in m.routes.all():
+        db.session.delete(route)
+    for script in m.scripts.all():
+        db.session.delete(script)
+    for form in m.forms.all():
+        db.session.delete(form)
+    for tpl in m.templates.all():
+        db.session.delete(tpl)
+    for task in m.scheduled_tasks.all():
+        db.session.delete(task)
+    for trigger in m.triggers.all():
+        db.session.delete(trigger)
+    for credential in m.credentials.all():
+        db.session.delete(credential)
+    for version in m.versions.all():
+        db.session.delete(version)
+    for dep in m.dependencies_from.all():
+        db.session.delete(dep)
+    for dep in m.dependencies_to.all():
+        db.session.delete(dep)
     db.session.delete(m)
     db.session.commit()
     log_audit('delete', 'module', m.id, name)
@@ -223,17 +235,24 @@ DELETE_CONFIRM_TEMPLATE_REMOVED = True
 @admin_required
 @csrf_protect
 def reset_system_module(id):
-    m = Module.query.get_or_404(id)
+    m = get_or_404(Module, id)
     if not m.is_system:
         flash(f'Module "{m.name}" is not a system module and cannot be reset.')
         return redirect(url_for('admin.modules.list_modules'))
-    for route in m.routes.all(): db.session.delete(route)
-    for script in m.scripts.all(): db.session.delete(script)
-    for form in m.forms.all(): db.session.delete(form)
-    for task in m.scheduled_tasks.all(): db.session.delete(task)
-    for trigger in m.triggers.all(): db.session.delete(trigger)
-    for query in m.query_reports.all(): db.session.delete(query)
-    for credential in m.credentials.all(): db.session.delete(credential)
+    for route in m.routes.all():
+        db.session.delete(route)
+    for script in m.scripts.all():
+        db.session.delete(script)
+    for form in m.forms.all():
+        db.session.delete(form)
+    for task in m.scheduled_tasks.all():
+        db.session.delete(task)
+    for trigger in m.triggers.all():
+        db.session.delete(trigger)
+    for query in m.query_reports.all():
+        db.session.delete(query)
+    for credential in m.credentials.all():
+        db.session.delete(credential)
     db.session.commit()
     log_audit('reset', 'module', m.id, m.name)
     refresh_tasks()
@@ -305,7 +324,8 @@ def scan_all_dependencies():
         except Exception as e:
             errors.append(f'{m.name}: {str(e)}')
     if errors:
-        return jsonify({'status': 'complete_with_errors', 'modules_scanned': len(modules), 'dependencies_found': total_found, 'errors': errors}), 200
+        return jsonify({'status': 'complete_with_errors', 'modules_scanned': len(
+            modules), 'dependencies_found': total_found, 'errors': errors}), 200
     return jsonify({'status': 'complete', 'modules_scanned': len(modules), 'dependencies_found': total_found})
 
 
@@ -316,7 +336,7 @@ DEPENDENCIES_TEMPLATE_REMOVED = True
 @developer_or_admin_required
 @csrf_protect
 def clone_module(id):
-    m = Module.query.get_or_404(id)
+    m = get_or_404(Module, id)
     from app.services.bundle import export_module, import_module
     import xml.etree.ElementTree as ET
     xml_str = export_module(m)
@@ -337,7 +357,7 @@ def clone_module(id):
 @developer_or_admin_required
 @csrf_protect
 def import_module_xml(id):
-    m = Module.query.get_or_404(id)
+    m = get_or_404(Module, id)
     if 'file' not in request.files:
         flash('No file uploaded', 'error')
         return redirect(url_for('admin.modules.edit_module', id=id))

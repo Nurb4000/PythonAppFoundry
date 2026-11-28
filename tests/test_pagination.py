@@ -1,5 +1,4 @@
 """Tests for admin list view pagination."""
-import pytest
 
 
 class TestPagination:

@@ -1,7 +1,6 @@
 from flask import Blueprint, request, redirect, url_for, flash
 from app.services.csrf import csrf_protect
 from app.services.admin_utils import admin_required, render_admin
-from app import db
 from app.models import Setting
 from app.services.audit import log_audit, redact_mapping
 
@@ -25,7 +24,8 @@ def edit_settings():
         ]
         _old = {k: Setting.get(k, '') for k in _setting_keys}
         Setting.set('registration_disabled', 'true' if 'registration_disabled' in request.form else 'false')
-        Setting.set('registration_require_approval', 'true' if 'registration_require_approval' in request.form else 'false')
+        Setting.set('registration_require_approval',
+                    'true' if 'registration_require_approval' in request.form else 'false')
         Setting.set('site_name', request.form.get('site_name', ''))
         Setting.set('llm_provider', request.form.get('llm_provider', 'llamacpp'))
         Setting.set('llm_endpoint', request.form.get('llm_endpoint', 'http://localhost:8080'))
@@ -103,22 +103,22 @@ def edit_settings():
     imap_mark_seen = Setting.get('imap_mark_seen', 'false') == 'true'
     imap_retention_days = Setting.get('imap_retention_days', '0')
     return render_admin('Settings', 'admin/settings/edit.html',
-        disabled=disabled, require_approval=require_approval,
-        site_name=site_name,
-        llm_provider=llm_provider, llm_endpoint=llm_endpoint,
-        llm_api_key=llm_api_key, llm_model=llm_model,
-        llm_temperature=llm_temperature, llm_max_tokens=llm_max_tokens,
-        llm_timeout=llm_timeout, script_timeout=script_timeout,
-        smtp_host=smtp_host, smtp_port=smtp_port,
-        smtp_user=smtp_user, smtp_password=smtp_password,
-        smtp_from=smtp_from, smtp_tls=smtp_tls,
-        log_retention_days=log_retention_days,
-        async_workers=async_workers,
-        imap_host=imap_host, imap_port=imap_port, imap_user=imap_user,
-        imap_password=imap_password, imap_use_ssl=imap_use_ssl,
-        imap_folder=imap_folder, imap_poll_interval=imap_poll_interval,
-        imap_enabled=imap_enabled, imap_mark_seen=imap_mark_seen,
-        imap_retention_days=imap_retention_days)
+                        disabled=disabled, require_approval=require_approval,
+                        site_name=site_name,
+                        llm_provider=llm_provider, llm_endpoint=llm_endpoint,
+                        llm_api_key=llm_api_key, llm_model=llm_model,
+                        llm_temperature=llm_temperature, llm_max_tokens=llm_max_tokens,
+                        llm_timeout=llm_timeout, script_timeout=script_timeout,
+                        smtp_host=smtp_host, smtp_port=smtp_port,
+                        smtp_user=smtp_user, smtp_password=smtp_password,
+                        smtp_from=smtp_from, smtp_tls=smtp_tls,
+                        log_retention_days=log_retention_days,
+                        async_workers=async_workers,
+                        imap_host=imap_host, imap_port=imap_port, imap_user=imap_user,
+                        imap_password=imap_password, imap_use_ssl=imap_use_ssl,
+                        imap_folder=imap_folder, imap_poll_interval=imap_poll_interval,
+                        imap_enabled=imap_enabled, imap_mark_seen=imap_mark_seen,
+                        imap_retention_days=imap_retention_days)
 
 
 @settings_bp.route('/test-email', methods=['GET', 'POST'])
@@ -129,7 +129,8 @@ def test_email():
         return redirect(url_for('admin.settings.edit_settings'))
     to = request.form.get('test_to', '')
     subject = request.form.get('test_subject', 'Test email from PythonAppFoundry')
-    body = request.form.get('test_body', '<h1>Test</h1><p>If you can read this, your SMTP configuration is working.</p>')
+    body = request.form.get(
+        'test_body', '<h1>Test</h1><p>If you can read this, your SMTP configuration is working.</p>')
     if not to:
         flash('Please provide a recipient (To) address.', 'error')
         return redirect(url_for('admin.settings.edit_settings'))

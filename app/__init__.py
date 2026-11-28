@@ -149,7 +149,7 @@ def _prepare_database(app):
         return
 
     try:
-        inspector = sa_inspect(db.get_engine())
+        inspector = sa_inspect(db.engine)
         tables = set(inspector.get_table_names())
         if not tables or 'alembic_version' in tables:
             alembic_upgrade(directory='migrations')
@@ -223,14 +223,14 @@ def create_app(config_class=None):
         from app.services.tenant import set_current_tenant, get_tenant_by_subdomain, get_tenant_by_path_prefix
         host = request.host.split(':')[0]  # Remove port
         subdomain = host.split('.')[0] if '.' in host else ''
-        
+
         # Check if this is a subdomain-based tenant
         if subdomain and subdomain != 'www':
             tenant = get_tenant_by_subdomain(subdomain)
             if tenant:
                 set_current_tenant(tenant)
                 return
-        
+
         # Check path prefix (e.g., /tenant-slug/...)
         path_prefix = request.path.split('/')[1] if request.path.count('/') > 1 else ''
         if path_prefix and path_prefix not in ('__admin', '__api', '__auth', 'static', 'uploads', 'healthz'):
@@ -265,7 +265,7 @@ def create_app(config_class=None):
         )
         return response
 
-    from datetime import datetime as _datetime, timezone as _tz
+    from datetime import timezone as _tz
 
     @app.template_filter('localtime')
     def _localtime(dt):
@@ -281,12 +281,12 @@ def create_app(config_class=None):
     upload_dir = os.path.join(app.instance_path, 'uploads')
     backups_dir = os.path.join(app.instance_path, 'backups')
     credentials_dir = app.instance_path  # credential.key is stored here
-    
+
     # Ensure all required directories exist
     os.makedirs(upload_dir, exist_ok=True)
     os.makedirs(backups_dir, exist_ok=True)
     os.makedirs(credentials_dir, exist_ok=True)
-    
+
     import logging
     logger = logging.getLogger(__name__)
     logger.info(f'Instance directory: {app.instance_path}')
@@ -295,7 +295,6 @@ def create_app(config_class=None):
 
     @app.route('/uploads/<path:filename>')
     def serve_upload(filename):
-        import os.path
         from app.models import Upload
         upload = db.session.query(Upload).filter_by(filename=filename).first()
         if not upload:
@@ -315,7 +314,7 @@ def create_app(config_class=None):
         import time as _time
         checks = {'status': 'ok', 'components': {}}
         errors = []
-        
+
         # Check database connectivity
         try:
             from sqlalchemy import text as _text
@@ -324,7 +323,7 @@ def create_app(config_class=None):
         except Exception as e:
             errors.append(f'database: {e}')
             checks['components']['database'] = {'status': 'error', 'message': str(e)}
-        
+
         # Check scheduler status
         try:
             from app.services.scheduler import get_scheduler
@@ -340,7 +339,7 @@ def create_app(config_class=None):
         except Exception as e:
             errors.append(f'scheduler: {e}')
             checks['components']['scheduler'] = {'status': 'error', 'message': str(e)}
-        
+
         # Check IMAP if enabled
         try:
             from app.models import Setting
@@ -350,7 +349,7 @@ def create_app(config_class=None):
                 checks['components']['imap'] = {'status': 'ok', 'configured': False}
         except Exception:
             checks['components']['imap'] = {'status': 'unknown'}
-        
+
         # Check async executor
         try:
             from app.services.async_executor import _pool, _max_workers
@@ -370,7 +369,7 @@ def create_app(config_class=None):
                 }
         except Exception as e:
             checks['components']['async_executor'] = {'status': 'error', 'message': str(e)}
-        
+
         # Check dead letter queue
         try:
             from app.services.triggers import get_dead_letter_queue
@@ -381,7 +380,7 @@ def create_app(config_class=None):
             }
         except Exception as e:
             checks['components']['dead_letter_queue'] = {'status': 'error', 'message': str(e)}
-        
+
         # Check credential store
         try:
             from app.services.credential_store import _get_key_path
@@ -393,14 +392,14 @@ def create_app(config_class=None):
                 checks['components']['credential_store'] = {'status': 'error', 'message': 'key file missing'}
         except Exception as e:
             checks['components']['credential_store'] = {'status': 'error', 'message': str(e)}
-        
+
         # Check filesystem
         try:
             import shutil
             import os as _os
             upload_dir = _os.path.join(app.instance_path, 'uploads')
             backup_dir = _os.path.join(app.instance_path, 'backups')
-            
+
             disk_usage = shutil.disk_usage('/')
             checks['components']['filesystem'] = {
                 'status': 'ok',
@@ -410,13 +409,13 @@ def create_app(config_class=None):
             }
         except Exception as e:
             checks['components']['filesystem'] = {'status': 'error', 'message': str(e)}
-        
+
         checks['uptime_seconds'] = round(_time.time() - app.config.get('_start_time', _time.time()), 1)
-        
+
         # Determine overall status
         error_components = [k for k, v in checks['components'].items() if v.get('status') == 'error']
         warning_components = [k for k, v in checks['components'].items() if v.get('status') == 'warning']
-        
+
         if error_components:
             checks['status'] = 'unhealthy'
             checks['errors'] = error_components
@@ -424,7 +423,7 @@ def create_app(config_class=None):
         elif warning_components:
             checks['status'] = 'degraded'
             checks['warnings'] = warning_components
-        
+
         return jsonify(checks), 200
 
     @app.after_request
@@ -482,7 +481,6 @@ def create_app(config_class=None):
         # it hides missing migrations and produces divergent schemas (C2).
         _prepare_database(app)
 
-        from sqlalchemy import text
         from app.models import Route
         from app.services.scheduler import init_scheduler
         from app.services.credential_store import init_credential_store
@@ -540,7 +538,6 @@ def create_app(config_class=None):
                              and not t.startswith('sqlite_')}
 
             if _unregistered:
-                import re as _re
                 # Map scripts to modules, then search for table names in source code
                 _scripts_by_module = {}
                 for _s in db.session.query(_Script).all():
@@ -573,7 +570,10 @@ def create_app(config_class=None):
             sys_mod = Module(
                 name='System Automation',
                 slug='system-automation',
-                description='Built-in system module for platform-wide automations, reports, and utilities. Cannot be deleted.',
+                description=(
+                    'Built-in system module for platform-wide automations, '
+                    'reports, and utilities. Cannot be deleted.'
+                ),
                 version='1.0.0',
                 author='System',
                 is_system=True,

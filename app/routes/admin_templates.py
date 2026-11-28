@@ -1,7 +1,7 @@
 """Admin routes for database template management."""
-from flask import Blueprint, request, redirect, url_for, flash, jsonify
+from flask import Blueprint, request, redirect, url_for, jsonify
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import developer_or_admin_required, list_view, render_admin
+from app.services.admin_utils import developer_or_admin_required, list_view, render_admin, get_or_404
 from app import db
 from app.models import Template, Module
 from app.services.audit import log_audit
@@ -41,7 +41,7 @@ def new_template():
 @developer_or_admin_required
 @csrf_protect
 def edit_template(id):
-    t = Template.query.get_or_404(id)
+    t = get_or_404(Template, id)
     modules = db.session.query(Module).all()
     if request.method == 'POST':
         t.module_id = int(request.form['module_id'])

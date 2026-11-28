@@ -2,7 +2,6 @@
 import secrets
 from flask import Blueprint, request, redirect, url_for, flash, session
 from app.services.oauth import (
-    get_enabled_providers,
     get_authorize_url,
     authenticate_with_oauth,
 )

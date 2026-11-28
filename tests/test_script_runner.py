@@ -1,5 +1,4 @@
 """Tests for the script runner sandbox."""
-import pytest
 
 
 class TestScriptSandbox:

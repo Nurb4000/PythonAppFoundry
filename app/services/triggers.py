@@ -122,8 +122,8 @@ def fire_triggers(event_type, target_table, context=None):
         except Exception as e:
             logger.error(f'Trigger {trigger.name} failed: {e}')
             _add_to_dead_letter(trigger.name, event_type, target_table, str(e),
-                                  module_id=trigger.module_id, script_id=trigger.script_id,
-                                  payload=context)
+                                module_id=trigger.module_id, script_id=trigger.script_id,
+                                payload=context)
 
 
 def fire_webhook(webhook_slug, payload=None, provided_token=None,
@@ -164,7 +164,7 @@ def fire_webhook(webhook_slug, payload=None, provided_token=None,
             if not verify_webhook_signature(raw_body, provided_signature, trigger.hmac_secret):
                 logger.warning(f'Webhook trigger {trigger.name}: invalid HMAC signature')
                 continue
-        
+
         try:
             t0 = time.time()
             logger.info(f'Firing webhook trigger: {trigger.name} ({webhook_slug})')
@@ -175,7 +175,7 @@ def fire_webhook(webhook_slug, payload=None, provided_token=None,
             })
             _check_script_result(result)
             duration_ms = int((time.time() - t0) * 1000)
-            
+
             log = ExecutionLog(
                 source_type='webhook',
                 source_name=trigger.name,
@@ -187,8 +187,8 @@ def fire_webhook(webhook_slug, payload=None, provided_token=None,
         except Exception as e:
             logger.error(f'Webhook trigger {trigger.name} failed: {e}')
             _add_to_dead_letter(trigger.name, 'webhook', webhook_slug, str(e),
-                                  module_id=trigger.module_id, script_id=trigger.script_id,
-                                  payload=payload)
+                                module_id=trigger.module_id, script_id=trigger.script_id,
+                                payload=payload)
 
 
 def fire_webhook_async(webhook_slug, payload=None, provided_token=None,
@@ -331,7 +331,7 @@ def clear_dead_letter_queue(status=None):
 
 def delete_dead_letter_entry(entry_id):
     """Delete a single dead-letter entry by id. Returns True if one was removed."""
-    entry = DeadLetterEntry.query.get(entry_id)
+    entry = db.session.get(DeadLetterEntry, entry_id)
     if entry is None:
         return False
     db.session.delete(entry)

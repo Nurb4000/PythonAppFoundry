@@ -4,7 +4,7 @@ from flask import Blueprint, request, jsonify, render_template
 from flask_login import login_required, current_user
 
 from app import db
-from app.models import Setting, Module
+from app.models import Module
 from app.services.ai_assistant import _call_llm, _build_system_prompt
 from app.services.bundle import import_module
 from app.services.audit import log_audit
@@ -13,28 +13,29 @@ from app.services.csrf import csrf_protect
 bpmn_bp = Blueprint('bpmn', __name__, url_prefix='/__admin/bpmn')
 logger = logging.getLogger(__name__)
 
-BPMN_SYSTEM_PROMPT = """You are a module generator for a database-driven web application platform. Your task is to convert BPMN 2.0 process diagrams into platform module XML.
-
-Rules:
-- Analyze the BPMN process model carefully
-- Each user task in BPMN becomes a route with a form
-- Each script task becomes a route with a script
-- Gateways (exclusive/parallel) become routing logic in scripts (use if/else with redirect())
-- Sequence flows define navigation between pages (use redirect() after form submission)
-- Process data objects become DynamicModel tables
-- Pool/Lane assignments become auth_required or role-based access
-- Start events define the entry point route (slug="/")
-- End events define completion/confirmation pages
-- Wrap scripts in CDATA sections
-- Match script/form names exactly between routes and their definitions
-
-"""
-
-
+BPMN_SYSTEM_PROMPT = (
+    'You are a module generator for a database-driven web application platform. Your task is to convert BPMN 2.0 '
+    'process diagrams into platform module XML.\n'
+    '\n'
+    'Rules:\n'
+    '- Analyze the BPMN process model carefully\n'
+    '- Each user task in BPMN becomes a route with a form\n'
+    '- Each script task becomes a route with a script\n'
+    '- Gateways (exclusive/parallel) become routing logic in scripts (use if/else with redirect())\n'
+    '- Sequence flows define navigation between pages (use redirect() after form submission)\n'
+    '- Process data objects become DynamicModel tables\n'
+    '- Pool/Lane assignments become auth_required or role-based access\n'
+    '- Start events define the entry point route (slug="/")\n'
+    '- End events define completion/confirmation pages\n'
+    '- Wrap scripts in CDATA sections\n'
+    '- Match script/form names exactly between routes and their definitions\n'
+    '\n'
+)
 
 
 def _developer_or_admin_required(f):
     from functools import wraps
+
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):

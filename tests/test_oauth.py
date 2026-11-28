@@ -1,5 +1,4 @@
 """Tests for OAuth 2.0 authentication service."""
-import pytest
 
 
 class TestOAuthModels:

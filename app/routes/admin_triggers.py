@@ -1,18 +1,20 @@
-from flask import Blueprint, request, redirect, url_for, flash
+from flask import Blueprint, request, redirect, url_for
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, list_view, render_admin
+from app.services.admin_utils import admin_required, list_view, render_admin, get_or_404
 from app import db
 from app.models import Module, Script, Trigger
 from app.services.audit import log_audit
 
 triggers_bp = Blueprint('triggers', __name__)
 
+
 @triggers_bp.route('/')
 @admin_required
 def list_triggers():
     return list_view(Trigger, 'triggers',
-        ['id', 'name', 'event_type', 'target_table', 'enabled'],
-        'admin.triggers.edit_trigger', 'admin.triggers.new_trigger', has_module=True)
+                     ['id', 'name', 'event_type', 'target_table', 'enabled'],
+                     'admin.triggers.edit_trigger', 'admin.triggers.new_trigger', has_module=True)
+
 
 @triggers_bp.route('/new', methods=['GET', 'POST'])
 @admin_required
@@ -34,11 +36,12 @@ def new_trigger():
         return redirect(url_for('admin.triggers.list_triggers'))
     return render_admin('New Trigger', 'admin/triggers/new.html', modules=modules, scripts=scripts)
 
+
 @triggers_bp.route('/edit/<int:id>', methods=['GET', 'POST'])
 @admin_required
 @csrf_protect
 def edit_trigger(id):
-    tg = Trigger.query.get_or_404(id)
+    tg = get_or_404(Trigger, id)
     modules = db.session.query(Module).all()
     scripts = db.session.query(Script).all()
     if request.method == 'POST':

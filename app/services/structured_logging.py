@@ -12,7 +12,7 @@ from pathlib import Path
 
 class StructuredFormatter(logging.Formatter):
     """JSON formatter for structured logging."""
-    
+
     def format(self, record):
         log_data = {
             'timestamp': datetime.now(timezone.utc).isoformat(),
@@ -23,15 +23,15 @@ class StructuredFormatter(logging.Formatter):
             'function': getattr(record, 'funcName', ''),
             'line': record.lineno,
         }
-        
+
         # Add extra context if present
         if hasattr(record, 'extra_data'):
             log_data.update(record.extra_data)
-        
+
         # Add exception info if present
         if record.exc_info:
             log_data['exception'] = self.formatException(record.exc_info)
-        
+
         return json.dumps(log_data, default=str)
 
 
@@ -39,15 +39,15 @@ def setup_structured_logging(app=None, level=logging.INFO):
     """Configure structured logging for the application."""
     logger = logging.getLogger()
     logger.setLevel(level)
-    
+
     # Remove existing handlers
     logger.handlers.clear()
-    
+
     # Add console handler with structured formatting
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(StructuredFormatter())
     logger.addHandler(handler)
-    
+
     # Add a file handler when an app (or any object with instance_path) is
     # supplied. Flask exposes instance_path as a string, so normalize it.
     if app is not None and getattr(app, 'instance_path', None):
@@ -73,7 +73,7 @@ def log_execution(script_name, module_id, duration_ms, status, error=None, user_
             'user_id': user_id,
         }
     }
-    
+
     if status == 'error' and error:
         logger.error(f'Script execution failed: {script_name}', extra=extra)
     else:
@@ -92,7 +92,7 @@ def log_webhook(webhook_slug, payload_size, status, duration_ms):
             'duration_ms': duration_ms,
         }
     }
-    
+
     if status == 'error':
         logger.error(f'Webhook failed: {webhook_slug}', extra=extra)
     else:

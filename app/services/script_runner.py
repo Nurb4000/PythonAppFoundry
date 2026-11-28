@@ -1,3 +1,11 @@
+from app.models import Setting, ExecutionLog
+from app import db
+from app.services.template_renderer import render_db_template, render_script_template
+from app.models import DynamicModel
+from sqlalchemy import Integer, String, DateTime, Text, Boolean, Float, Column
+from datetime import datetime, timezone
+from flask_login import current_user
+from flask import request, redirect, url_for, flash, get_flashed_messages, jsonify as flask_jsonify
 import logging
 import re
 import json
@@ -130,6 +138,7 @@ def _install_sensitive_read_guard():
     global _guard_installed
     if _guard_installed:
         return
+
     def _before_cursor_execute(conn, cursor, statement, params, context, executemany):
         if not _is_script_executing():
             return
@@ -151,17 +160,6 @@ def _install_sensitive_read_guard():
 def _get_engine():
     """Return the bound SQLAlchemy engine (requires an app context)."""
     return db.engine
-
-
-from flask import request, redirect, url_for, flash, get_flashed_messages, jsonify as flask_jsonify
-from flask_login import current_user
-from datetime import datetime, timezone
-from sqlalchemy import Integer, String, DateTime, Text, Boolean, Float, Column
-from app.models import DynamicModel
-from app.services.template_renderer import render_db_template, render_script_template
-
-from app import db
-from app.models import Setting, ExecutionLog
 
 
 def _send_smtp_email(to, subject, body, html=False):
@@ -218,6 +216,7 @@ def _make_get_credential(module_id):
 
 class _ModuleDynamicModel:
     """Module-scoped DynamicModel wrapper that auto-registers table ownership."""
+
     def __init__(self, module_id):
         self._module_id = module_id
 
@@ -711,7 +710,8 @@ def _inject_form_helpers(globals_dict, form):
         """
         if fields is None:
             fields = globals_dict.get('form_fields', [])
-        e = lambda value: str(escape('' if value is None else value))
+
+        def e(value): return str(escape('' if value is None else value))
         has_file = any(f.get('type') == 'file' for f in fields)
         enctype = ' enctype="multipart/form-data"' if has_file else ''
         method = method.upper() if method.upper() in ('GET', 'POST') else 'POST'
@@ -726,13 +726,24 @@ def _inject_form_helpers(globals_dict, form):
             value = e(request.form.get(f.get('name', ''), ''))
 
             html.append('<div style="margin-bottom:12px;">')
-            html.append('<label for="%s" style="display:block;font-weight:600;margin-bottom:4px;">%s</label>' % (fname, flabel))
+            html.append(
+                '<label for="%s" style="display:block;font-weight:600;margin-bottom:4px;">%s</label>' %
+                (fname, flabel))
 
             if ftype == 'textarea':
-                html.append('<textarea id="%s" name="%s" %s placeholder="%s" style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;min-height:100px;">%s</textarea>' % (fname, fname, required, placeholder, value))
+                html.append(
+                    '<textarea id="%s" name="%s" %s placeholder="%s" '
+                    'style="width:100%%;padding:8px;border:1px solid #ccc;'
+                    'border-radius:4px;min-height:100px;">%s</textarea>' %
+                    (fname, fname, required, placeholder, value)
+                )
             elif ftype == 'select':
                 opts = f.get('options', '')
-                html.append('<select id="%s" name="%s" %s style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;">' % (fname, fname, required))
+                html.append(
+                    '<select id="%s" name="%s" %s '
+                    'style="width:100%%;padding:8px;border:1px solid #ccc;'
+                    'border-radius:4px;">' % (fname, fname, required)
+                )
                 for opt in str(opts).split(','):
                     opt = opt.strip()
                     escaped_opt = e(opt)
@@ -741,16 +752,30 @@ def _inject_form_helpers(globals_dict, form):
                 html.append('</select>')
             elif ftype == 'checkbox':
                 checked = ' checked' if value else ''
-                html.append('<input type="checkbox" id="%s" name="%s" %s %s style="margin-top:4px;">' % (fname, fname, required, checked))
+                html.append('<input type="checkbox" id="%s" name="%s" %s %s style="margin-top:4px;">' %
+                            (fname, fname, required, checked))
             elif ftype == 'file':
-                html.append('<input type="file" id="%s" name="%s" %s style="width:100%%;padding:6px;border:1px solid #ccc;border-radius:4px;">' % (fname, fname, required))
+                html.append(
+                    '<input type="file" id="%s" name="%s" %s '
+                    'style="width:100%%;padding:6px;border:1px solid #ccc;'
+                    'border-radius:4px;">' % (fname, fname, required)
+                )
             else:
                 safe_type = ftype if ftype in input_types else 'text'
-                html.append('<input type="%s" id="%s" name="%s" value="%s" %s placeholder="%s" style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;">' % (safe_type, fname, fname, value, required, placeholder))
+                html.append(
+                    '<input type="%s" id="%s" name="%s" value="%s" %s '
+                    'placeholder="%s" style="width:100%%;padding:8px;'
+                    'border:1px solid #ccc;border-radius:4px;">' %
+                    (safe_type, fname, fname, value, required, placeholder)
+                )
 
             html.append('</div>')
 
-        html.append('<button type="submit" style="padding:10px 24px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;">%s</button>' % e(submit_label))
+        html.append(
+            '<button type="submit" style="padding:10px 24px;'
+            'background:#2563eb;color:#fff;border:none;border-radius:4px;'
+            'cursor:pointer;">%s</button>' % e(submit_label)
+        )
         html.append('</form>')
         return '\n'.join(html)
 

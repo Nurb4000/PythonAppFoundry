@@ -5,7 +5,6 @@ Flask's app context so each Gunicorn worker maintains its own isolated copy.
 Provides a backwards-compatible API for the existing service modules.
 """
 import logging
-import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 

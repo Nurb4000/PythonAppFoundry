@@ -1,7 +1,7 @@
 from flask import Blueprint, request, redirect, url_for, flash, jsonify
 from flask_login import current_user
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import developer_or_admin_required, render_admin
+from app.services.admin_utils import developer_or_admin_required, render_admin, get_or_404
 from app import db
 from app.models import Module, ModuleVersion
 from app.services.audit import log_audit
@@ -12,7 +12,7 @@ versions_bp = Blueprint('versions', __name__)
 @versions_bp.route('/')
 @developer_or_admin_required
 def list_versions(module_id):
-    m = Module.query.get_or_404(module_id)
+    m = get_or_404(Module, module_id)
     versions = m.versions.order_by(ModuleVersion.created_at.desc()).all()
     return render_admin(f'Versions - {m.name}', 'admin/versions/list.html', m=m, versions=versions)
 
@@ -21,7 +21,7 @@ def list_versions(module_id):
 @developer_or_admin_required
 @csrf_protect
 def create_version(module_id):
-    m = Module.query.get_or_404(module_id)
+    m = get_or_404(Module, module_id)
     comment = request.form.get('comment', '')
     try:
         from app.services.versioning import create_version as _create_version
@@ -37,7 +37,7 @@ def create_version(module_id):
 @developer_or_admin_required
 @csrf_protect
 def restore_version(module_id, version_id):
-    v = ModuleVersion.query.get_or_404(version_id)
+    v = get_or_404(ModuleVersion, version_id)
     try:
         from app.services.versioning import restore_version as _restore_version
         _restore_version(version_id)
@@ -51,14 +51,14 @@ def restore_version(module_id, version_id):
 @versions_bp.route('/<int:version_id>/diff')
 @developer_or_admin_required
 def diff_version(module_id, version_id):
-    v = ModuleVersion.query.get_or_404(version_id)
+    v = get_or_404(ModuleVersion, version_id)
     versions = v.module.versions.order_by(ModuleVersion.created_at.desc()).all()
-    
+
     v_index = next((i for i, ver in enumerate(versions) if ver.id == version_id), None)
     prev_version = None
     if v_index is not None and v_index + 1 < len(versions):
         prev_version = versions[v_index + 1]
-    
+
     diff_text = ''
     if prev_version:
         try:
@@ -66,8 +66,9 @@ def diff_version(module_id, version_id):
             diff_text = _diff_versions(version_id, prev_version.id)
         except Exception as e:
             diff_text = f'Error generating diff: {e}'
-    
-    return render_admin(f'Diff - Version {v.version_number}', 'admin/versions/diff.html', m=v.module, v=v, prev_version=prev_version, diff_text=diff_text)
+
+    return render_admin(f'Diff - Version {v.version_number}', 'admin/versions/diff.html',
+                        m=v.module, v=v, prev_version=prev_version, diff_text=diff_text)
 
 
 @versions_bp.route('/compare')
@@ -80,8 +81,8 @@ def compare_versions(module_id):
         flash('Please select two versions to compare.', 'error')
         return redirect(url_for('admin.versions.list_versions', module_id=module_id))
 
-    v1 = ModuleVersion.query.get(v1_id)
-    v2 = ModuleVersion.query.get(v2_id)
+    v1 = db.session.get(ModuleVersion, v1_id)
+    v2 = db.session.get(ModuleVersion, v2_id)
 
     if not v1 or not v2:
         flash('One or both versions not found.', 'error')
@@ -120,7 +121,7 @@ def compare_versions(module_id):
 @developer_or_admin_required
 def check_restore_deps(module_id, version_id):
     """JSON endpoint to check dependency safety before restoring a version."""
-    v = ModuleVersion.query.get_or_404(version_id)
+    v = get_or_404(ModuleVersion, version_id)
     if v.module_id != module_id:
         return jsonify({'error': 'Version does not belong to this module'}), 404
 

@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
 import logging
 
-from flask import current_app as _current_app
 from flask_login import UserMixin
-from sqlalchemy import Table, Column, Integer, String, Text, Boolean, DateTime, Float, Date, LargeBinary, ForeignKey
+from sqlalchemy import Table, Column, Integer, String, ForeignKey
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.sql.type_api import TypeEngine
 
@@ -29,7 +28,7 @@ class DynamicModel:
     @staticmethod
     def get_or_create(name, columns=None, module_id=None, indexes=None):
         """Create or get a dynamic model with optional indexes.
-        
+
         Args:
             name: Model/table name
             columns: Dictionary of column definitions
@@ -48,7 +47,7 @@ class DynamicModel:
         if columns is None:
             columns = {}
         declared_col_names = set(columns.keys())
-        
+
         # Normalize indexes to a list
         if indexes is None:
             indexes = []
@@ -169,46 +168,46 @@ class DynamicModel:
 
 
 def _ensure_indexes(engine, table_name, index_columns):
-        """Ensure indexes exist for the specified columns.
+    """Ensure indexes exist for the specified columns.
 
-        Args:
-            engine: Database engine (unused for connection; kept for API parity)
-            table_name: Name of the table
-            index_columns: List of column names to index
-        """
-        from sqlalchemy import text, inspect as sa_inspect
+    Args:
+        engine: Database engine (unused for connection; kept for API parity)
+        table_name: Name of the table
+        index_columns: List of column names to index
+    """
+    from sqlalchemy import text, inspect as sa_inspect
 
-        try:
-            inspector = sa_inspect(db.session.get_bind())
-            existing_indexes = {idx['name'] for idx in inspector.get_indexes(table_name)}
+    try:
+        inspector = sa_inspect(db.session.get_bind())
+        existing_indexes = {idx['name'] for idx in inspector.get_indexes(table_name)}
 
-            for col_name in index_columns:
-                # Skip if column doesn't exist
-                actual_cols = {c['name'] for c in inspector.get_columns(table_name)}
-                if col_name not in actual_cols:
-                    logger.warning(f'Cannot create index on {table_name}.{col_name}: column does not exist')
-                    continue
+        for col_name in index_columns:
+            # Skip if column doesn't exist
+            actual_cols = {c['name'] for c in inspector.get_columns(table_name)}
+            if col_name not in actual_cols:
+                logger.warning(f'Cannot create index on {table_name}.{col_name}: column does not exist')
+                continue
 
-                # Generate index name (max 63 chars for PostgreSQL)
-                index_name = f"idx_{table_name}_{col_name}"[:63]
+            # Generate index name (max 63 chars for PostgreSQL)
+            index_name = f"idx_{table_name}_{col_name}"[:63]
 
-                # Skip if index already exists
-                if index_name in existing_indexes:
-                    continue
+            # Skip if index already exists
+            if index_name in existing_indexes:
+                continue
 
-                # Create index. Execute through db.session (the same connection
-                # the caller's transaction is using) rather than opening a new
-                # engine.connect(). A separate connection cannot acquire the lock
-                # needed to CREATE INDEX while db.session holds an open write
-                # transaction on SQLite, which raised "database is locked".
-                create_sql = f'CREATE INDEX "{index_name}" ON "{table_name}" ("{col_name}")'
-                logger.info(f'Creating index: {create_sql}')
-                db.session.execute(text(create_sql))
-                db.session.commit()
+            # Create index. Execute through db.session (the same connection
+            # the caller's transaction is using) rather than opening a new
+            # engine.connect(). A separate connection cannot acquire the lock
+            # needed to CREATE INDEX while db.session holds an open write
+            # transaction on SQLite, which raised "database is locked".
+            create_sql = f'CREATE INDEX "{index_name}" ON "{table_name}" ("{col_name}")'
+            logger.info(f'Creating index: {create_sql}')
+            db.session.execute(text(create_sql))
+            db.session.commit()
 
-        except Exception as e:
-            logger.warning(f'Failed to create indexes for {table_name}: {e}')
-            db.session.rollback()
+    except Exception as e:
+        logger.warning(f'Failed to create indexes for {table_name}: {e}')
+        db.session.rollback()
 
 
 class User(UserMixin, db.Model):
@@ -228,9 +227,9 @@ class User(UserMixin, db.Model):
 
 
 user_groups = db.Table('user_groups',
-    db.Column('user_id', db.Integer, db.ForeignKey('users.id'), primary_key=True),
-    db.Column('group_id', db.Integer, db.ForeignKey('groups.id'), primary_key=True),
-)
+                       db.Column('user_id', db.Integer, db.ForeignKey('users.id'), primary_key=True),
+                       db.Column('group_id', db.Integer, db.ForeignKey('groups.id'), primary_key=True),
+                       )
 
 
 class Group(db.Model):
@@ -293,12 +292,15 @@ class ModuleDependency(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     source_module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
     target_module_id = db.Column(db.Integer, db.ForeignKey('modules.id'), nullable=False, index=True)
-    dependency_type = db.Column(db.String(50), default='route_reference')  # route_reference, script_reference, form_reference
+    # route_reference, script_reference, form_reference
+    dependency_type = db.Column(db.String(50), default='route_reference')
     reference_value = db.Column(db.String(500), default='')  # slug or id being referenced
     detected_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
-    source_module = db.relationship('Module', foreign_keys=[source_module_id], backref=db.backref('dependencies_from', lazy='dynamic'))
-    target_module = db.relationship('Module', foreign_keys=[target_module_id], backref=db.backref('dependencies_to', lazy='dynamic'))
+    source_module = db.relationship(
+        'Module', foreign_keys=[source_module_id], backref=db.backref('dependencies_from', lazy='dynamic'))
+    target_module = db.relationship(
+        'Module', foreign_keys=[target_module_id], backref=db.backref('dependencies_to', lazy='dynamic'))
 
     def __repr__(self):
         return f'<ModuleDependency {self.source_module_id}->{self.target_module_id}>'
@@ -452,6 +454,7 @@ class ChatMessage(db.Model):
 
     session = db.relationship('ChatSession', backref=db.backref('messages', lazy='dynamic',
                                                                 order_by='ChatMessage.created_at'))
+
 
 class Upload(db.Model):
     __tablename__ = 'uploads'

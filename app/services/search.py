@@ -1,8 +1,7 @@
 """Global search service for finding entities across the platform."""
 import logging
 from typing import List, Dict, Any
-from sqlalchemy import or_, text
-from app import db
+from sqlalchemy import or_
 from app.models import Module, Route, Script, Form, User, Group, ScheduledTask, Trigger, Setting
 
 logger = logging.getLogger(__name__)
@@ -10,17 +9,17 @@ logger = logging.getLogger(__name__)
 
 def search_all(query: str, limit: int = 50) -> Dict[str, List[Dict[str, Any]]]:
     """Search across all entity types.
-    
+
     Args:
         query: Search string to match against entity names/descriptions
         limit: Maximum results per entity type
-        
+
     Returns:
         Dictionary with entity type as key and list of results as value
     """
     if not query or not query.strip():
         return {}
-    
+
     search_term = f'%{query.strip()}%'
     results = {
         'modules': [],
@@ -33,52 +32,52 @@ def search_all(query: str, limit: int = 50) -> Dict[str, List[Dict[str, Any]]]:
         'triggers': [],
         'settings': [],
     }
-    
+
     try:
         results['modules'] = _search_modules(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching modules: {e}')
-    
+
     try:
         results['routes'] = _search_routes(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching routes: {e}')
-    
+
     try:
         results['scripts'] = _search_scripts(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching scripts: {e}')
-    
+
     try:
         results['forms'] = _search_forms(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching forms: {e}')
-    
+
     try:
         results['users'] = _search_users(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching users: {e}')
-    
+
     try:
         results['groups'] = _search_groups(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching groups: {e}')
-    
+
     try:
         results['tasks'] = _search_tasks(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching tasks: {e}')
-    
+
     try:
         results['triggers'] = _search_triggers(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching triggers: {e}')
-    
+
     try:
         results['settings'] = _search_settings(search_term, limit)
     except Exception as e:
         logger.error(f'Error searching settings: {e}')
-    
+
     return results
 
 
@@ -91,7 +90,7 @@ def _search_modules(query: str, limit: int) -> List[Dict[str, Any]]:
             Module.description.ilike(query)
         )
     ).limit(limit).all()
-    
+
     return [{
         'id': m.id,
         'type': 'module',
@@ -110,7 +109,7 @@ def _search_routes(query: str, limit: int) -> List[Dict[str, Any]]:
             Route.title.ilike(query)
         )
     ).limit(limit).all()
-    
+
     return [{
         'id': r.id,
         'type': 'route',
@@ -129,7 +128,7 @@ def _search_scripts(query: str, limit: int) -> List[Dict[str, Any]]:
             Script.description.ilike(query)
         )
     ).limit(limit).all()
-    
+
     return [{
         'id': s.id,
         'type': 'script',
@@ -144,7 +143,7 @@ def _search_forms(query: str, limit: int) -> List[Dict[str, Any]]:
     forms = Form.query.filter(
         Form.name.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': f.id,
         'type': 'form',
@@ -159,7 +158,7 @@ def _search_users(query: str, limit: int) -> List[Dict[str, Any]]:
     users = User.query.filter(
         User.username.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': u.id,
         'type': 'user',
@@ -174,7 +173,7 @@ def _search_groups(query: str, limit: int) -> List[Dict[str, Any]]:
     groups = Group.query.filter(
         Group.name.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': g.id,
         'type': 'group',
@@ -188,7 +187,7 @@ def _search_tasks(query: str, limit: int) -> List[Dict[str, Any]]:
     tasks = ScheduledTask.query.filter(
         ScheduledTask.name.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': t.id,
         'type': 'task',
@@ -203,7 +202,7 @@ def _search_triggers(query: str, limit: int) -> List[Dict[str, Any]]:
     triggers = Trigger.query.filter(
         Trigger.name.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': t.id,
         'type': 'trigger',
@@ -218,7 +217,7 @@ def _search_settings(query: str, limit: int) -> List[Dict[str, Any]]:
     settings = Setting.query.filter(
         Setting.key.ilike(query)
     ).limit(limit).all()
-    
+
     return [{
         'id': s.id,
         'type': 'setting',

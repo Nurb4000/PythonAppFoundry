@@ -2,7 +2,7 @@ import re
 import logging
 from datetime import datetime, timezone
 from app import db
-from app.models import Module, ModuleDependency, Route, Script, Form
+from app.models import Module, ModuleDependency, Script
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,6 @@ def detect_dependencies(module_id):
     # Get all other modules for reference matching
     all_modules = Module.query.filter(Module.id != module_id).all()
     module_slugs = {m.slug: m.id for m in all_modules}
-    module_ids = {m.id: m.slug for m in all_modules}
 
     dependencies_found = []
 
@@ -33,11 +32,13 @@ def detect_dependencies(module_id):
     for script in scripts:
         source_code = script.source_code or ''
 
-        # Pattern 1: References to other modules by slug (e.g., url_for('module_slug.route'), redirect('/module_slug/...'))
+        # Pattern 1: References to other modules by slug (e.g.,
+        # url_for('module_slug.route'), redirect('/module_slug/...'))
         slug_patterns = []
         if slug_alt:
             slug_patterns.append(r"url_for\s*\(\s*['\"](" + slug_alt + r")['\"]")
-            slug_patterns.append(r"redirect\s*\(\s*['\"]/" + r"/'.*".join([re.escape(slug) for slug in module_slugs.keys()]) + r"['\"]")
+            slug_patterns.append(r"redirect\s*\(\s*['\"]/" + r"/'.*".join([re.escape(slug)
+                                 for slug in module_slugs.keys()]) + r"['\"]")
             slug_patterns.append(r"request\.url_root.*?(" + slug_alt + r")")
 
         for pattern in slug_patterns:
@@ -62,7 +63,8 @@ def detect_dependencies(module_id):
         # Pattern 1b: References via dynamic handler (url_for('dynamic.handle_dynamic', slug='...'))
         if module_slugs:
             slug_alt_dynamic = '|'.join([re.escape(slug) for slug in module_slugs.keys()])
-            dynamic_pattern = r"url_for\s*\(\s*['\"]dynamic\.handle_dynamic['\"].*?slug\s*=\s*['\"](" + slug_alt_dynamic + r")['\"]"
+            dynamic_pattern = r"url_for\s*\(\s*['\"]dynamic\.handle_dynamic['\"].*?slug\s*=\s*['\"](" + \
+                slug_alt_dynamic + r")['\"]"
             try:
                 matches = re.finditer(dynamic_pattern, source_code, re.IGNORECASE | re.DOTALL)
                 for match in matches:

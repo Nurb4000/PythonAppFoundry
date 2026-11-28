@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone, timedelta
 
 from app import db
-from app.models import ScheduledTask, ExecutionLog, Setting
+from app.models import ScheduledTask, Setting
 from app.services.script_runner import execute_script
 from app.services.async_executor import submit_script
 

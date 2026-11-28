@@ -186,10 +186,10 @@ def delete_upload_file(upload):
     file_path = get_upload_file_path(upload)
     if os.path.exists(file_path):
         os.remove(file_path)
-    
+
     db.session.delete(upload)
     db.session.commit()
-    
+
     logger.info(f'File deleted: {upload.original_name}')
 
 

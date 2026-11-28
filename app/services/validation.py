@@ -40,9 +40,9 @@ def validate_cron_expression(expr):
     parts = expr.strip().split()
     if len(parts) != 5:
         return False, 'Cron expression must have exactly 5 fields (minute hour day month day_of_week)'
-    
+
     minute, hour, day, month, dow = parts
-    
+
     def _validate_field(field, min_val, max_val, name):
         if field == '*':
             return True, None
@@ -61,7 +61,7 @@ def validate_cron_expression(expr):
             elif not part.isdigit():
                 return False, f'{name} field "{part}" must be a number, *, range, or step'
         return True, None
-    
+
     for field, min_val, max_val, name in [
         (minute, 0, 59, 'Minute'),
         (hour, 0, 23, 'Hour'),
@@ -72,7 +72,7 @@ def validate_cron_expression(expr):
         valid, err = _validate_field(field, min_val, max_val, name)
         if not valid:
             return False, err
-    
+
     return True, None
 
 

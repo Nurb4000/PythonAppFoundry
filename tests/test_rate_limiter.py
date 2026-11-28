@@ -1,6 +1,4 @@
 """Tests for DB-backed rate limiter."""
-import time
-import pytest
 
 
 class TestSimpleRateLimiter:
@@ -77,7 +75,6 @@ class TestSimpleRateLimiter:
     def test_fallback_on_db_error(self, app_context):
         """Limiter should fall back to in-memory when DB fails."""
         from app.services.rate_limiter import SimpleRateLimiter
-        from app import db as _db
 
         limiter = SimpleRateLimiter(max_attempts=5, window_seconds=60)
         key = 'test:fallback'

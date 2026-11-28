@@ -1,11 +1,12 @@
 """Admin routes for Python packages management."""
-from flask import Blueprint, request, redirect, url_for, flash
+from flask import Blueprint, request
 import subprocess
 import json as _json
 from app.services.admin_utils import admin_required, render_admin
 from app.services.audit import log_audit
 
 packages_bp = Blueprint('packages', __name__)
+
 
 @packages_bp.route('/')
 @admin_required
@@ -70,4 +71,8 @@ def admin_packages():
         install_error = f'pip not found at "{pip_bin}"'
 
     output_text = '\n'.join(output_lines)
-    return render_admin('Python Packages', 'admin/packages/list.html', packages=packages, protected_pkgs=protected_pkgs, output_text=output_text, install_error=install_error, selected=selected)
+    return render_admin(
+        'Python Packages', 'admin/packages/list.html', packages=packages,
+        protected_pkgs=protected_pkgs, output_text=output_text,
+        install_error=install_error, selected=selected,
+    )

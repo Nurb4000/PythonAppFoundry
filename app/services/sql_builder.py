@@ -28,26 +28,30 @@ def _sanitize_identifier(name: str) -> str:
         raise ValueError(f'Invalid SQL identifier: {name!r}')
     return name
 
-SQL_BUILDER_SYSTEM_PROMPT = """You are a SQL query assistant for a database-driven web application.
 
-Your job is to generate correct SQL SELECT queries based on the user's natural language description and the available database schema.
-
-Rules:
-1. Only output the SQL query. Do not include explanations, markdown, code fences, or any other text.
-2. Use proper SQL syntax compatible with SQLite (the default database for this platform).
-3. If the user asks for aggregation (counts, sums, averages), use GROUP BY appropriately.
-4. If the user asks for filtering, use WHERE with proper column names from the schema.
-5. Always include LIMIT unless the user explicitly asks for all rows. Use LIMIT 100 as default.
-6. Use table.column format when there could be ambiguity (e.g., modules.name vs users.name).
-7. For date filtering, use SQLite date functions like strftime() if needed.
-8. If you cannot generate a valid query from the description, respond with: ERROR: <reason>
-
-Available tables and columns:
-{schema}
-
-User request: {user_input}
-
-Generate the SQL query:"""
+SQL_BUILDER_SYSTEM_PROMPT = (
+    'You are a SQL query assistant for a database-driven web application.\n'
+    '\n'
+    "Your job is to generate correct SQL SELECT queries based on the user's natural language description and the "
+    'available database schema.\n'
+    '\n'
+    'Rules:\n'
+    '1. Only output the SQL query. Do not include explanations, markdown, code fences, or any other text.\n'
+    '2. Use proper SQL syntax compatible with SQLite (the default database for this platform).\n'
+    '3. If the user asks for aggregation (counts, sums, averages), use GROUP BY appropriately.\n'
+    '4. If the user asks for filtering, use WHERE with proper column names from the schema.\n'
+    '5. Always include LIMIT unless the user explicitly asks for all rows. Use LIMIT 100 as default.\n'
+    '6. Use table.column format when there could be ambiguity (e.g., modules.name vs users.name).\n'
+    '7. For date filtering, use SQLite date functions like strftime() if needed.\n'
+    '8. If you cannot generate a valid query from the description, respond with: ERROR: <reason>\n'
+    '\n'
+    'Available tables and columns:\n'
+    '{schema}\n'
+    '\n'
+    'User request: {user_input}\n'
+    '\n'
+    'Generate the SQL query:'
+)
 
 
 def describe_tables(table_names=None):
@@ -105,7 +109,6 @@ def natural_language_to_sql(user_input, table_names=None):
     Returns:
         Dict with keys: sql (str), error (str or None), tables_used (list)
     """
-    from app import db
 
     tables = describe_tables(table_names)
     if not tables:
@@ -130,7 +133,8 @@ def natural_language_to_sql(user_input, table_names=None):
 
     extracted = _extract_sql(sql)
     if not extracted:
-        return {'sql': None, 'error': 'Could not extract SQL from LLM response.', 'tables_used': [t['name'] for t in tables]}
+        return {'sql': None, 'error': 'Could not extract SQL from LLM response.',
+                'tables_used': [t['name'] for t in tables]}
 
     return {
         'sql': extracted,
@@ -241,14 +245,14 @@ def validate_sql(sql):
     try:
         # Use EXPLAIN to validate syntax without executing the query.
         # SQLite accepts "EXPLAIN QUERY PLAN <sql>" or "EXPLAIN <sql>".
-        result = db.session.execute(db.text(f'EXPLAIN QUERY PLAN {cleaned}'))
+        db.session.execute(db.text(f'EXPLAIN QUERY PLAN {cleaned}'))
         return {'valid': True, 'error': None}
     except Exception as e:
         return {'valid': False, 'error': str(e)}
 
 
 def build_visual_query(table_name, columns=None, conditions=None, order_by=None,
-                        limit=100, select_all=False):
+                       limit=100, select_all=False):
     """Build a SQL SELECT query from visual builder form data.
 
     Table and column names are validated against the database schema and
@@ -358,7 +362,7 @@ def build_visual_query(table_name, columns=None, conditions=None, order_by=None,
 
 
 def build_query_with_joins(table_name, columns=None, conditions=None, joins=None,
-                            order_by=None, limit=100, select_all=False):
+                           order_by=None, limit=100, select_all=False):
     """Build a SQL SELECT query with JOINs from visual builder form data.
 
     Table and column names are validated against the database schema and

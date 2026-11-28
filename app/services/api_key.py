@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import bcrypt
 
 from app import db
-from app.models import ApiKey, User
+from app.models import ApiKey
 
 logger = logging.getLogger(__name__)
 

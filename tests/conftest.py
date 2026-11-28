@@ -1,13 +1,11 @@
 """Pytest configuration and shared fixtures for PythonAppFoundry."""
+from app import create_app, db as _db
 import os
 import sys
-import tempfile
 import pytest
 
 # Ensure project root is on path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-
-from app import create_app, db as _db
 
 
 @pytest.fixture(scope='session')

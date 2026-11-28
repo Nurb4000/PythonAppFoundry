@@ -16,6 +16,7 @@ data_bp = Blueprint('data', __name__)
 
 SENSITIVE_COLUMNS = {'password_hash', '_password'}
 
+
 @data_bp.route('/')
 @admin_required
 def list_tables():
@@ -45,6 +46,7 @@ def list_tables():
     # Build script substring fallback: for any table not in the registry,
     # scan all script source code for the table name as a substring
     _all_scripts = db.session.query(Script).all()
+
     def _find_module_for_table(tname):
         for _s in _all_scripts:
             if _s.module_id and tname in _s.source_code.lower():
@@ -109,7 +111,7 @@ def list_tables():
         for t in tables:
             w.writerow([t['name'], t['count'], t['module']])
         return Response(buf.getvalue(), mimetype='text/csv',
-            headers={'Content-Disposition': 'attachment; filename=tables.csv'})
+                        headers={'Content-Disposition': 'attachment; filename=tables.csv'})
     if fmt == 'json':
         return _export_json('tables', columns, tables, False)
     if fmt == 'xlsx':
@@ -121,8 +123,12 @@ def list_tables():
         m.name for m in Module.query.order_by(Module.name).all()
     ))
 
-    return render_admin('Database Tables', 'admin/data/list.html', tables=tables, module_names=module_names, filter_module=filter_module,
-       sort_col=sort_col, sort_order=sort_order)
+    return render_admin(
+        'Database Tables', 'admin/data/list.html', tables=tables,
+        module_names=module_names, filter_module=filter_module,
+        sort_col=sort_col, sort_order=sort_order,
+    )
+
 
 @data_bp.route('/<table_name>/')
 @admin_required
@@ -161,7 +167,9 @@ def browse_table(table_name):
         exporter = {'json': _export_json, 'xlsx': _export_xlsx, 'pdf': _export_pdf}[fmt]
         return exporter(table_name, col_names, all_rows, False)
 
-    return render_admin('Browse: ' + table_name, 'admin/data/browse.html', table_name=table_name, columns=columns, rows=rows, page=page, total=total, total_pages=total_pages)
+    return render_admin('Browse: ' + table_name, 'admin/data/browse.html', table_name=table_name,
+                        columns=columns, rows=rows, page=page, total=total, total_pages=total_pages)
+
 
 @data_bp.route('/<table_name>/new', methods=['GET', 'POST'])
 @admin_required
@@ -201,6 +209,7 @@ def new_row(table_name):
 
     return render_admin('New Row: ' + table_name, 'admin/data/new_row.html', table_name=table_name, columns=columns)
 
+
 @data_bp.route('/<table_name>/<int:id>/edit', methods=['GET', 'POST'])
 @admin_required
 @csrf_protect
@@ -230,7 +239,11 @@ def edit_row(table_name, id):
                 info['val'] = raw.isoformat()[:19] if hasattr(raw, 'isoformat') else str(raw)
             else:
                 info['val'] = ''
-        elif 'int' in col_type or 'float' in col_type or 'double' in col_type or 'numeric' in col_type or 'decimal' in col_type:
+        elif (
+            'int' in col_type or 'float' in col_type
+            or 'double' in col_type or 'numeric' in col_type
+            or 'decimal' in col_type
+        ):
             info['kind'] = 'number'
             info['val'] = str(raw) if raw is not None else ''
         elif 'text' in col_type and 'char' not in col_type:
@@ -270,6 +283,7 @@ def edit_row(table_name, id):
 
     return render_admin('Edit Row: ' + table_name, 'admin/data/edit_row.html', table_name=table_name, columns=columns)
 
+
 @data_bp.route('/<table_name>/<int:id>/delete', methods=['POST'])
 @developer_or_admin_required
 @csrf_protect
@@ -283,6 +297,7 @@ def delete_row(table_name, id):
     db.session.commit()
     log_audit('delete', 'data', entity_id=id, details=f'table={table_name}')
     return redirect(url_for('admin.data.browse_table', table_name=table_name))
+
 
 @data_bp.route('/<table_name>/delete', methods=['POST'])
 @admin_required

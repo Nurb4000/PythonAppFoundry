@@ -1,4 +1,5 @@
 from functools import wraps
+from app.services.admin_utils import get_or_404
 
 from flask import Blueprint, abort, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
@@ -43,7 +44,10 @@ def new_session():
     first_msg = ChatMessage(
         session_id=session.id,
         role='assistant',
-        content='Hello! Describe the module you want to build — what it does, what data it manages, what routes it needs, and who can access them.',
+        content=(
+            'Hello! Describe the module you want to build — what it does, '
+            'what data it manages, what routes it needs, and who can access them.'
+        ),
     )
     db.session.add(first_msg)
     db.session.commit()
@@ -53,7 +57,7 @@ def new_session():
 @chat_bp.route('/<int:id>')
 @login_required
 def view_session(id):
-    session = ChatSession.query.get_or_404(id)
+    session = get_or_404(ChatSession, id)
     if session.user_id != current_user.id and current_user.role != 'admin':
         return 'Forbidden', 403
     sessions = db.session.query(ChatSession).filter_by(
@@ -61,14 +65,14 @@ def view_session(id):
     ).order_by(ChatSession.updated_at.desc()).all()
     messages = session.messages.order_by(ChatMessage.created_at).all()
     return render_template('chat/chat_page.html', session=session, messages=messages,
-                                   sessions=sessions)
+                           sessions=sessions)
 
 
 @chat_bp.route('/<int:id>/delete', methods=['POST'])
 @login_required
 @csrf_protect
 def delete_session(id):
-    session = ChatSession.query.get_or_404(id)
+    session = get_or_404(ChatSession, id)
     if session.user_id != current_user.id and current_user.role != 'admin':
         return 'Forbidden', 403
     ChatMessage.query.filter_by(session_id=session.id).delete()
@@ -82,7 +86,7 @@ def delete_session(id):
 @login_required
 @csrf_protect
 def send_message(id):
-    session = ChatSession.query.get_or_404(id)
+    session = get_or_404(ChatSession, id)
     if session.user_id != current_user.id and current_user.role != 'admin':
         return jsonify({'error': 'Forbidden'}), 403
 
@@ -124,7 +128,7 @@ def send_message(id):
 @login_required
 @csrf_protect
 def import_module_route(id):
-    session = ChatSession.query.get_or_404(id)
+    session = get_or_404(ChatSession, id)
     if session.user_id != current_user.id and current_user.role != 'admin':
         return 'Forbidden', 403
 
@@ -138,18 +142,18 @@ def import_module_route(id):
         session.module_id = module.id
         db.session.commit()
         log_audit('import', 'module', module.id, module.name, details='source=ai_chat')
-        
+
         # Get version comment from form (optional)
         version_comment = request.form.get('version_comment', '').strip()
         if not version_comment:
-            version_comment = f'Imported from AI Designer'
-        
+            version_comment = 'Imported from AI Designer'
+
         try:
             from app.routes.admin import create_auto_version
             create_auto_version(module.id, comment=version_comment)
         except Exception:
             pass
-        
+
         flash(f'Module "{module.name}" imported successfully!')
         return redirect(url_for('admin.modules.list_modules'))
     except Exception as e:
@@ -160,7 +164,7 @@ def import_module_route(id):
 @chat_bp.route('/<int:id>/xml')
 @login_required
 def get_xml(id):
-    session = ChatSession.query.get_or_404(id)
+    session = get_or_404(ChatSession, id)
     if session.user_id != current_user.id and current_user.role != 'admin':
         return 'Forbidden', 403
     return session.latest_xml or '', 200, {'Content-Type': 'text/plain'}
@@ -170,7 +174,7 @@ def get_xml(id):
 @developer_required
 @csrf_protect
 def refine_module(id):
-    module = Module.query.get_or_404(id)
+    module = get_or_404(Module, id)
     xml_str = export_module(module)
     session = ChatSession(user_id=current_user.id, latest_xml=xml_str,
                           title=f'Refine: {module.name}')

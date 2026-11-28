@@ -1,5 +1,4 @@
 """Tests for API key management."""
-import pytest
 
 
 class TestApiKeyCreation:

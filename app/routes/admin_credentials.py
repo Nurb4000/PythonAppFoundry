@@ -1,6 +1,6 @@
 from flask import Blueprint, request, redirect, url_for, flash
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import admin_required, render_admin, get_or_404
 from app import db
 from app.models import Credential, Module
 from app.services.audit import log_audit
@@ -47,7 +47,7 @@ def new_credential():
 @admin_required
 @csrf_protect
 def edit_credential(id):
-    c = Credential.query.get_or_404(id)
+    c = get_or_404(Credential, id)
     modules = db.session.query(Module).order_by(Module.name).all()
     if request.method == 'POST':
         from app.services.credential_store import encrypt_value
@@ -68,7 +68,7 @@ def edit_credential(id):
 @admin_required
 @csrf_protect
 def delete_credential(id):
-    c = Credential.query.get_or_404(id)
+    c = get_or_404(Credential, id)
     name = c.name
     db.session.delete(c)
     db.session.commit()

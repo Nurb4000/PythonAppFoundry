@@ -1,11 +1,15 @@
-from flask import Blueprint, request, redirect, url_for, render_template, flash
+from flask import Blueprint, request, render_template
 from app.services.admin_utils import admin_required, render_admin
 from app import db
-from app.models import Module, Route, Script, Form, ScheduledTask, Trigger, User, Upload, Setting, ExecutionLog, IncomingEmail
+from app.models import (
+    Module, Route, Script, Form, ScheduledTask, Trigger, User, Upload, Setting,
+    ExecutionLog, IncomingEmail,
+)
 
 dashboard_bp = Blueprint('dashboard', __name__)
 
 _dashboard_start_time = None
+
 
 def _get_scheduler_info():
     from app.services.scheduler import get_scheduler
@@ -26,13 +30,11 @@ def _get_scheduler_info():
     return {'running': True, 'jobs': jobs}
 
 
-
 @dashboard_bp.route('/')
 @admin_required
 def dashboard():
     import platform as _platform
     import sqlite3 as _sqlite3
-    import sys as _sys
     import flask as _flask
     import time as _time
     from datetime import timedelta
@@ -71,7 +73,7 @@ def dashboard():
     if imap_retention_days > 0:
         cutoff = datetime.now(timezone.utc) - timedelta(days=imap_retention_days)
         deleted = db.session.query(IncomingEmail).filter(
-            IncomingEmail.processed == True,
+            IncomingEmail.processed.is_(True),
             IncomingEmail.created_at < cutoff,
         ).delete()
         if deleted:
@@ -86,7 +88,6 @@ def dashboard():
     scheduler_info = _get_scheduler_info()
 
     # Table stats
-    import re as _re
     from sqlalchemy import inspect as _sa_inspect
     platform_tables = {'users', 'user_groups', 'groups', 'modules', 'routes',
                        'scripts', 'forms', 'templates', 'scheduled_tasks', 'triggers',
@@ -117,32 +118,32 @@ def dashboard():
             'route_count': m.routes.count() if hasattr(m.routes, 'count') else len(m.routes.all()),
             'script_count': m.scripts.count() if hasattr(m.scripts, 'count') else len(m.scripts.all()),
             'form_count': m.forms.count() if hasattr(m.forms, 'count') else len(m.forms.all()),
-            'task_count': m.scheduled_tasks.count() if hasattr(m.scheduled_tasks, 'count') else len(m.scheduled_tasks.all()),
+            'task_count': (
+                m.scheduled_tasks.count()
+                if hasattr(m.scheduled_tasks, 'count')
+                else len(m.scheduled_tasks.all())
+            ),
             'trigger_count': m.triggers.count() if hasattr(m.triggers, 'count') else len(m.triggers.all()),
         })
 
     content = render_template('admin/dashboard/dashboard.html',
-        python_version=_platform.python_version(),
-        flask_version=_flask.__version__,
-        sqlite_version=_sqlite3.sqlite_version,
-        uptime=uptime_seconds,
-        total_modules=total_modules, enabled_modules=enabled_modules,
-        total_routes=total_routes, total_scripts=total_scripts,
-        total_forms=total_forms, total_tasks=total_tasks, enabled_tasks=enabled_tasks,
-        total_triggers=total_triggers, enabled_triggers=enabled_triggers,
-        total_users=total_users, active_users=active_users, pending_users=pending_users,
-        total_uploads=total_uploads, uploads_size=uploads_size,
-        recent_logs=recent_logs, log_success=log_success, log_errors=log_errors, total_logs=total_logs,
-        scheduler_info=scheduler_info,
-        table_stats=table_stats, total_rows=total_rows,
-        module_summary=module_summary,
-    )
+                              python_version=_platform.python_version(),
+                              flask_version=_flask.__version__,
+                              sqlite_version=_sqlite3.sqlite_version,
+                              uptime=uptime_seconds,
+                              total_modules=total_modules, enabled_modules=enabled_modules,
+                              total_routes=total_routes, total_scripts=total_scripts,
+                              total_forms=total_forms, total_tasks=total_tasks, enabled_tasks=enabled_tasks,
+                              total_triggers=total_triggers, enabled_triggers=enabled_triggers,
+                              total_users=total_users, active_users=active_users, pending_users=pending_users,
+                              total_uploads=total_uploads, uploads_size=uploads_size,
+                              recent_logs=recent_logs, log_success=log_success,
+                              log_errors=log_errors, total_logs=total_logs,
+                              scheduler_info=scheduler_info,
+                              table_stats=table_stats, total_rows=total_rows,
+                              module_summary=module_summary,
+                              )
     return render_template('admin/base.html', title='Dashboard', content=content)
-
-
-
-
-
 
 
 @dashboard_bp.route('/integration-health')
@@ -169,13 +170,14 @@ def integration_health():
 
     # Aggregated stats
     total_runs = len(logs)
-    errors = [l for l in logs if l.status == 'error']
+    errors = [log for log in logs if log.status == 'error']
     error_rate = round(len(errors) / total_runs * 100, 1) if total_runs else 0
-    avg_duration = sum(l.duration_ms for l in logs) / total_runs if total_runs else 0
+    avg_duration = (
+        sum(log.duration_ms for log in logs) / total_runs if total_runs else 0
+    )
 
     modules = db.session.query(Module).order_by(Module.name).all()
 
     return render_admin('Integration Health', 'admin/dashboard/integration_health.html',
                         logs=logs, total_runs=total_runs, errors=errors, error_rate=error_rate,
                         avg_duration=avg_duration, modules=modules, module_id=module_id, limit=limit)
-

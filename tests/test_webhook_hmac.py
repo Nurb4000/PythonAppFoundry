@@ -1,6 +1,5 @@
 """Tests for webhook HMAC signature verification."""
 import json
-import pytest
 
 
 class TestHmacFunctions:

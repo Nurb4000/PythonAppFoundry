@@ -516,7 +516,7 @@ class TestAsyncConcurrencyCap:
     """S7: async executions share one DB-backed concurrency cap."""
 
     def test_second_submission_is_rejected_at_cap(self, app, app_context,
-                                                   sample_module, monkeypatch):
+                                                  sample_module, monkeypatch):
         from types import SimpleNamespace
 
         from app import db

@@ -1,5 +1,5 @@
 """Admin routes for API log viewing."""
-from flask import Blueprint, request, redirect, url_for, jsonify
+from flask import Blueprint, request, redirect, url_for
 from app.services.admin_utils import admin_required, render_admin
 from app.services.csrf import csrf_protect
 from app import db

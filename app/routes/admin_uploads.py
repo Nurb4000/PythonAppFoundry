@@ -1,14 +1,12 @@
 """Admin routes for file uploads management."""
 from flask import Blueprint, request, redirect, url_for, flash, abort
-import os as _os
-from flask import current_app as _current_app
-import secrets as _secrets
 from app.services.csrf import csrf_protect
 from app.services.admin_utils import developer_or_admin_required, render_admin
 from app import db
 from app.models import Upload
 
 uploads_bp = Blueprint('uploads', __name__)
+
 
 @uploads_bp.route('/')
 @developer_or_admin_required
@@ -32,9 +30,11 @@ def list_uploads():
         if file_type == 'image':
             query = query.filter(Upload.mime_type.like('image/%'))
         elif file_type == 'document':
-            query = query.filter(Upload.mime_type.in_(['application/pdf', 'application/msword',
-                                                      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                                                      'text/plain']))
+            query = query.filter(Upload.mime_type.in_([
+                'application/pdf', 'application/msword',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'text/plain',
+            ]))
         elif file_type == 'video':
             query = query.filter(Upload.mime_type.like('video/%'))
         elif file_type == 'audio':
@@ -45,7 +45,9 @@ def list_uploads():
     # Calculate total size
     total_size = sum(u.size for u in uploads)
 
-    return render_admin('File Manager', 'admin/uploads/list.html', uploads=uploads, total_size=total_size, search=search, file_type=file_type)
+    return render_admin('File Manager', 'admin/uploads/list.html', uploads=uploads,
+                        total_size=total_size, search=search, file_type=file_type)
+
 
 @uploads_bp.route('/upload', methods=['POST'])
 @developer_or_admin_required
@@ -67,6 +69,7 @@ def upload_file():
         flash(f'Upload failed: {str(e)}', 'error')
 
     return redirect(url_for('admin.uploads.list_uploads'))
+
 
 @uploads_bp.route('/<int:id>/delete', methods=['POST'])
 @developer_or_admin_required

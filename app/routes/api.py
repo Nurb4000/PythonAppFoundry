@@ -1,12 +1,13 @@
 import hashlib
 import logging
 from functools import wraps
+from app.services.admin_utils import get_or_404
 
 from flask import Blueprint, g, request, jsonify, current_app, Response
 from flask_login import current_user
 
 from app import db
-from app.models import Module, User, Route, Script, Form, ScheduledTask, Trigger
+from app.models import Module, User
 from app.services.audit import log_event, log_permission_denied
 from app.services.bundle import export_module, import_module
 from app.services.csrf import csrf_protect
@@ -166,11 +167,11 @@ def api_upload_file():
     """Upload a file and return JSON with the upload details."""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400
-    
+
     file_obj = request.files['file']
     if not file_obj.filename:
         return jsonify({'error': 'No filename provided'}), 400
-    
+
     try:
         from app.services.file_upload import upload_file
         upload = upload_file(file_obj)
@@ -199,15 +200,15 @@ def api_upload_file():
 def api_list_uploads():
     """List all uploaded files (paginated)."""
     from app.models import Upload
-    
+
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 50, type=int)
     per_page = min(per_page, 100)  # Max 100 per page
-    
+
     uploads = db.session.query(Upload).order_by(Upload.created_at.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
-    
+
     return jsonify({
         'uploads': [{
             'id': u.id,
@@ -229,7 +230,7 @@ def api_list_uploads():
 @csrf_protect
 def api_run_query(id):
     from app.models import QueryReport
-    q = QueryReport.query.get_or_404(id)
+    q = get_or_404(QueryReport, id)
     import time as _t
     t0 = _t.time()
     columns = []
