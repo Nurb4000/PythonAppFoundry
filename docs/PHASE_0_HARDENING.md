@@ -30,6 +30,29 @@ _Updated after each commit with the commands that were run and their results._
 | 2026-11-28 | `env -u SECRET_KEY -u APP_DEBUG python -c "import run"` | RuntimeError with key-generation instructions — fail-closed verified |
 | 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` (after S4) | 15 passed |
 | 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` (after S6) | 19 passed |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` | exit 0 (no undefined names anywhere) |
+| 2026-11-28 | `python -m pytest -q` (final, run 1) | **220 passed, 1 skipped** |
+| 2026-11-28 | `python -m pytest -q` (final, run 2) | **220 passed, 1 skipped** (deterministic) |
+
+The single skip is `tests/test_exporters.py:109` (`reportlab not installed`), an
+environment issue rather than a regression.
+
+## Phase 0 complete
+
+All seven Phase 0 items are landed across six commits (`246b168`..`e9b1dca`).
+The full suite went from **36–42 non-deterministic failures** to **220 passed /
+1 skipped on two consecutive runs**. `python -m pytest -q` and the CI path now
+collect the same set of tests (`pytest.ini`), so CI can no longer be green while
+the documented command fails.
+
+Known limitations intentionally left for later phases:
+
+- The Docker image now runs gunicorn, but the lifecycle issues in
+  `gunicorn.conf.py` (preload + throwaway apps in hooks) and the per-worker
+  scheduler are tracked as **C3** in Phase 1.
+- Fixing the stale inline migration fallback / Alembic baseline (**C2**) is
+  Phase 1. Existing databases may still need a one-time repair for columns
+  such as `triggers.hmac_secret`.
 
 ## Follow-ups explicitly deferred to Phase 1+
 
