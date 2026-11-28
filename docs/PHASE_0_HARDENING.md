@@ -14,7 +14,7 @@ across sessions. Remaining phases are intentionally out of scope.
 | T1 | Read config per app instance; isolate tests from repo `data.db` | Done | `fix(config): read env per app and isolate pytest` |
 | S3 | Fail closed on weak `SECRET_KEY`; remove debug/dev-server defaults | Done | `fix(security): fail closed on weak secrets and insecure defaults` |
 | S4 | Escape username in injected admin bar | Done | `fix(security): escape username in injected admin bar` |
-| S6 | Require authentication for group-restricted dynamic routes | Pending | — |
+| S6 | Require authentication for group-restricted dynamic routes | Done | `fix(security): require auth for group-restricted routes` |
 
 ## Verification log
 
@@ -29,6 +29,7 @@ _Updated after each commit with the commands that were run and their results._
 | 2026-11-28 | `python -m pytest -q` (after S3) | **214 passed, 1 skipped** |
 | 2026-11-28 | `env -u SECRET_KEY -u APP_DEBUG python -c "import run"` | RuntimeError with key-generation instructions — fail-closed verified |
 | 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` (after S4) | 15 passed |
+| 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` (after S6) | 19 passed |
 
 ## Follow-ups explicitly deferred to Phase 1+
 

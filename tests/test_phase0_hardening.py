@@ -168,3 +168,102 @@ class TestAdminBarEscaping:
         body = client.get('/__admin/modules').get_data(as_text=True)
         assert payload not in body
         assert '&lt;img src=x onerror=' in body
+
+
+class TestGroupRestrictedRoutes:
+    """S6: allowed_groups must imply authentication."""
+
+    def _make_route(self, sample_module, sample_script, group_id):
+        from app.models import Route
+
+        route = Route(
+            module_id=sample_module.id,
+            script_id=sample_script.id,
+            slug='/phase0-group-test',
+            methods='GET',
+            auth_required=False,
+            allowed_groups=str(group_id),
+        )
+        db.session.add(route)
+        db.session.commit()
+        return route
+
+    def test_anonymous_is_redirected(self, client, app_context, sample_module,
+                                     sample_script):
+        self._make_route(sample_module, sample_script, 1)
+        resp = client.get('/phase0-group-test')
+        assert resp.status_code == 302
+        assert '/__auth/login' in resp.headers['Location']
+
+    def test_wrong_group_is_forbidden(self, client, app_context, sample_module,
+                                      sample_script):
+        from bcrypt import gensalt, hashpw
+        from app.models import Group, User
+
+        group = Group(name='phase0-allowed')
+        db.session.add(group)
+        db.session.flush()
+        self._make_route(sample_module, sample_script, group.id)
+
+        user = User(
+            username='phase0-outsider',
+            password_hash=hashpw(b'pw', gensalt()).decode(),
+            role='user', is_active=True, is_approved=True,
+        )
+        db.session.add(user)
+        db.session.commit()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['_fresh'] = 'true'
+
+        assert client.get('/phase0-group-test').status_code == 403
+
+    def test_allowed_group_can_execute(self, client, app_context, sample_module,
+                                       sample_script):
+        from bcrypt import gensalt, hashpw
+        from app.models import Group, User
+
+        group = Group(name='phase0-member')
+        db.session.add(group)
+        db.session.flush()
+        self._make_route(sample_module, sample_script, group.id)
+
+        user = User(
+            username='phase0-member-user',
+            password_hash=hashpw(b'pw', gensalt()).decode(),
+            role='user', is_active=True, is_approved=True,
+        )
+        user.groups.append(group)
+        db.session.add(user)
+        db.session.commit()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['_fresh'] = 'true'
+
+        resp = client.get('/phase0-group-test')
+        assert resp.status_code == 200
+        assert 'hello world' in resp.get_data(as_text=True)
+
+    def test_admin_editor_forces_auth_when_groups_selected(
+            self, logged_in_client, app_context, sample_module):
+        from app.models import Group, Route
+
+        group = Group(name='phase0-editor-group')
+        db.session.add(group)
+        db.session.commit()
+
+        with logged_in_client.session_transaction() as sess:
+            sess['csrf_token'] = 'phase0-csrf-token'
+
+        resp = logged_in_client.post('/__admin/routes/new', data={
+            'csrf_token': 'phase0-csrf-token',
+            'module_id': str(sample_module.id),
+            'slug': '/phase0-admin-test',
+            'methods': 'GET',
+            'allowed_groups': str(group.id),
+            # deliberately no auth_required checkbox
+        })
+        assert resp.status_code == 302
+
+        route = db.session.query(Route).filter_by(slug='/phase0-admin-test').one()
+        assert route.auth_required is True

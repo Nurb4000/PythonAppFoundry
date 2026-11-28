@@ -32,10 +32,13 @@ def handle_dynamic(slug):
     if request.method not in allowed:
         return 'Method Not Allowed', 405
 
-    if route.auth_required and not current_user.is_authenticated:
+    # A group restriction implies authentication: without this, anonymous
+    # users skipped the group check entirely and could execute the route
+    # script (Phase 0 review, S6).
+    if (route.auth_required or route.allowed_groups) and not current_user.is_authenticated:
         return redirect(url_for('auth.login', next=request.path))
 
-    if route.allowed_groups and current_user.is_authenticated:
+    if route.allowed_groups:
         allowed = set(g.strip() for g in route.allowed_groups.split(',') if g.strip())
         if allowed:
             user_group_ids = set(str(g.id) for g in current_user.groups)

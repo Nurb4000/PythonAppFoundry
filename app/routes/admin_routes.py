@@ -36,7 +36,10 @@ def new_route():
             flash(f'Route slug "{slug}" already in use by module "{existing.module.name}"')
             return redirect(url_for('admin.routes.list_routes'))
         allowed = ','.join(request.form.getlist('allowed_groups'))
-        r = Route(module_id=int(request.form['module_id']), slug=slug, methods=request.form.get('methods', 'GET'), script_id=int(request.form['script_id']) if request.form.get('script_id') else None, form_id=int(request.form['form_id']) if request.form.get('form_id') else None, auth_required='auth_required' in request.form, allowed_groups=allowed, title=request.form.get('title', ''))
+        # Group restrictions imply authentication (S6); keep stored routes
+        # consistent with the dynamic-route enforcement.
+        auth_required = 'auth_required' in request.form or bool(allowed)
+        r = Route(module_id=int(request.form['module_id']), slug=slug, methods=request.form.get('methods', 'GET'), script_id=int(request.form['script_id']) if request.form.get('script_id') else None, form_id=int(request.form['form_id']) if request.form.get('form_id') else None, auth_required=auth_required, allowed_groups=allowed, title=request.form.get('title', ''))
         db.session.add(r)
         db.session.commit()
         log_audit('create', 'route', r.id, r.slug)
@@ -69,8 +72,8 @@ def edit_route(id):
         r.methods = request.form.get('methods', 'GET')
         r.script_id = int(request.form['script_id']) if request.form.get('script_id') else None
         r.form_id = int(request.form['form_id']) if request.form.get('form_id') else None
-        r.auth_required = 'auth_required' in request.form
         r.allowed_groups = ','.join(request.form.getlist('allowed_groups'))
+        r.auth_required = 'auth_required' in request.form or bool(r.allowed_groups)
         r.title = request.form.get('title', '')
         db.session.commit()
         log_audit('edit', 'route', r.id, r.slug)
