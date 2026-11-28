@@ -2,7 +2,7 @@ from flask import Blueprint, request, redirect, url_for, Response
 import csv
 import io
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin, get_or_404
+from app.services.admin_utils import platform_admin_required, render_admin, get_or_404
 from app.services.exporters import _export_json, _export_xlsx, _export_pdf
 from app import db
 from app.models import User
@@ -12,7 +12,7 @@ users_bp = Blueprint('users', __name__)
 
 
 @users_bp.route('/')
-@admin_required
+@platform_admin_required
 def list_users():
     sort_col = request.args.get('sort', 'created_at')
     sort_order = request.args.get('order', 'desc')
@@ -47,7 +47,7 @@ def list_users():
 
 
 @users_bp.route('/<int:id>/approve', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def approve_user(id):
     u = db.session.get(User, id)
@@ -59,7 +59,7 @@ def approve_user(id):
 
 
 @users_bp.route('/<int:id>/disable', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def disable_user(id):
     u = db.session.get(User, id)
@@ -70,7 +70,7 @@ def disable_user(id):
 
 
 @users_bp.route('/<int:id>/enable', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def enable_user(id):
     u = db.session.get(User, id)
@@ -81,7 +81,7 @@ def enable_user(id):
 
 
 @users_bp.route('/new', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def new_user():
     import bcrypt
@@ -102,7 +102,7 @@ def new_user():
 
 
 @users_bp.route('/edit/<int:id>', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def edit_user(id):
     u = get_or_404(User, id)

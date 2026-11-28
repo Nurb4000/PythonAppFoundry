@@ -1,6 +1,6 @@
 from flask import Blueprint, request, redirect, url_for, flash, session
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import platform_admin_required, render_admin
 from app.services.audit import log_audit
 from app.services.backup import create_backup
 import os
@@ -10,7 +10,7 @@ db_migration_bp = Blueprint('db_migration', __name__)
 
 
 @db_migration_bp.route('/')
-@admin_required
+@platform_admin_required
 def migration_page():
     """Show database migration page."""
     from app import db
@@ -30,7 +30,7 @@ def migration_page():
 
 
 @db_migration_bp.route('/start', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def start_migration():
     """Start the database migration process."""
@@ -61,7 +61,7 @@ def start_migration():
 
 
 @db_migration_bp.route('/execute', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def execute_migration():
     """Execute the database migration."""
@@ -154,7 +154,7 @@ def execute_migration():
 
 
 @db_migration_bp.route('/cancel', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def cancel_migration():
     """Cancel pending migration."""

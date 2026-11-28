@@ -2,7 +2,7 @@
 import bcrypt
 from flask import Blueprint, request, redirect, url_for, flash, jsonify
 from flask_login import current_user
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import platform_admin_required, render_admin
 from app.services.csrf import csrf_protect
 from app import db
 from app.models import OAuthProvider, OAuthToken
@@ -25,7 +25,7 @@ def _password_confirmed():
 
 
 @oauth_admin_bp.route('/')
-@admin_required
+@platform_admin_required
 def list_providers():
     """List all OAuth providers with their configuration status."""
     # Ensure built-in providers exist
@@ -36,7 +36,7 @@ def list_providers():
 
 
 @oauth_admin_bp.route('/<provider_id>/configure', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def configure_provider(provider_id):
     """Configure an OAuth provider (client_id, client_secret, enable/disable)."""
@@ -70,7 +70,7 @@ def configure_provider(provider_id):
 
 
 @oauth_admin_bp.route('/linked-accounts')
-@admin_required
+@platform_admin_required
 def linked_accounts():
     """List all users with linked OAuth accounts."""
     tokens = OAuthToken.query.order_by(OAuthToken.created_at.desc()).all()
@@ -79,7 +79,7 @@ def linked_accounts():
 
 
 @oauth_admin_bp.route('/<token_id>/unlink', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def unlink_account(token_id):
     """Unlink an OAuth account from a user."""

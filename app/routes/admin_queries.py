@@ -9,6 +9,7 @@ from app.services.sql_builder import (
     describe_tables, natural_language_to_sql, validate_sql,
     build_visual_query, build_query_with_joins,
 )
+from app.services.tenant_sql import execute_tenant_sql
 
 queries_bp = Blueprint('queries', __name__)
 
@@ -123,10 +124,7 @@ def run_query(id):
     chart_labels = []
     chart_datasets = []
     try:
-        result = db.session.execute(db.text(q.sql))
-        if result.returns_rows:
-            columns = list(result.keys())
-            rows = [list(r) for r in result.fetchall()]
+        columns, rows = execute_tenant_sql(q.sql)
         if q.chart_type != 'none' and q.label_column and q.data_columns:
             label_idx = None
             for i, c in enumerate(columns):
@@ -175,14 +173,8 @@ def export_query(id):
         return Response('Unsupported format', status=400)
 
     try:
-        result = db.session.execute(db.text(q.sql))
-        if result.returns_rows:
-            columns = list(result.keys())
-            raw_rows = result.fetchall()
-            rows = [dict(zip(columns, row)) for row in raw_rows]
-        else:
-            columns = []
-            rows = []
+        columns, raw_rows = execute_tenant_sql(q.sql)
+        rows = [dict(zip(columns, row)) for row in raw_rows]
 
         chart_data = None
         if q.chart_type != 'none' and q.label_column and q.data_columns:
@@ -389,10 +381,7 @@ def execute_sql():
     rows = []
 
     try:
-        result = db.session.execute(db.text(sql))
-        if result.returns_rows:
-            columns = list(result.keys())
-            rows = [list(r) for r in result.fetchall()]
+        columns, rows = execute_tenant_sql(sql)
         duration = int((_t.time() - t0) * 1000)
     except Exception as e:
         duration = int((_t.time() - t0) * 1000)

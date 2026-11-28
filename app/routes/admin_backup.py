@@ -3,21 +3,21 @@ import os
 
 from app.services.backup import BackupVerificationError
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import platform_admin_required, render_admin
 from app.services.audit import log_audit
 
 backup_bp = Blueprint('backup', __name__)
 
 
 @backup_bp.route('/')
-@admin_required
+@platform_admin_required
 def backup_database():
     """Render a confirmation page; creating a backup requires a POST (S14)."""
     return render_admin('Create Backup', 'admin/backup/create_confirm.html')
 
 
 @backup_bp.route('/create', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def create_backup_route():
     """Create a checksummed database backup."""
@@ -36,7 +36,7 @@ def create_backup_route():
 
 
 @backup_bp.route('/list')
-@admin_required
+@platform_admin_required
 def list_backups():
     """List available backups with verification status."""
     from app.services.backup import list_backups as _list_backups
@@ -46,7 +46,7 @@ def list_backups():
 
 
 @backup_bp.route('/<path:path>/download')
-@admin_required
+@platform_admin_required
 def download_backup(path):
     """Download a verified backup file."""
     from app.services.backup import download_backup as _download
@@ -59,7 +59,7 @@ def download_backup(path):
 
 
 @backup_bp.route('/<path:path>/delete', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def delete_backup(path):
     """Delete a backup file and its manifest."""
@@ -76,7 +76,7 @@ def delete_backup(path):
 
 
 @backup_bp.route('/restore/<path:path>', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def restore_backup(path):
     """Restore only after checksum, SQLite, and schema preflight checks."""

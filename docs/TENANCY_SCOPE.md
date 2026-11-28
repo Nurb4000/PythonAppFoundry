@@ -36,8 +36,11 @@ every request; forged session or form values are rejected with `403`.
 
 ### Implementation status
 
-The foundation is in place and covered by `tests/test_tenant_routing.py`.
-Raw SQL and dynamic/admin paths are being migrated to the same boundary; see
-`docs/PHASE_2_ENHANCEMENTS.md` for the verification log. Until that work is
-marked complete, do not treat the installation as safe for mutually untrusted
+The boundary is covered by `tests/test_tenant_routing.py`, including ORM
+scoping, raw SQL, admin data access, membership-bound roles, API keys, and
+webhook resolution. Raw SQL executes through temporary views with the active
+tenant predicate; background jobs fan out over active tenants; and public
+webhooks must resolve to exactly one authorized tenant. See
+`docs/PHASE_2_ENHANCEMENTS.md` for the verification log. Until the F2 item is
+marked Done, do not treat the installation as safe for mutually untrusted
 organizations.

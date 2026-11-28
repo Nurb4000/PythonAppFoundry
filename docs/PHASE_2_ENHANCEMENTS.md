@@ -87,6 +87,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m coverage run --source=app -m pytest -q` (final) | app coverage 52%; CI floor 45% |
 | 2026-11-28 | `python -m pytest -q` (F2 isolation foundation) | 351 passed, 5 third-party warnings |
 | 2026-11-28 | `python -m flake8 app tests --count` (F2 isolation foundation) | 0 |
+| 2026-11-28 | `python -m pytest -q` (F2 raw SQL/webhook/scheduler pass) | 355 passed, 5 third-party warnings |
+| 2026-11-28 | `python -m flake8 app tests --count` (F2 raw SQL/webhook/scheduler pass) | 0 |
 
 ## Operational notes
 
@@ -172,8 +174,14 @@ _Updated after each commit with commands and results._
   boundary. The data browser now hides global tables and scopes all reads and
   writes to the active tenant, and admin decorators derive permissions from the
   active membership while tenant management stays platform-admin-only. Dynamic
-  tables carry `tenant_id` and only registered tables can be dropped. Multi-
-  tenant production use is not supported until this item is marked Done.
+  tables carry `tenant_id` and only registered tables can be dropped. Raw SQL
+  (saved reports, ad-hoc builder SQL, and scheduled report SQL) now runs through
+  tenant-scoped temporary views, so unqualified reads cannot cross tenants.
+  Scheduler jobs and maintenance fan out over active tenants, and public
+  webhooks resolve to exactly one authorized tenant instead of defaulting to
+  tenant 1. Global identity/settings/backup/OAuth/migration administration is
+  platform-admin-only. Multi-tenant production use is not supported until this
+  item is marked Done.
 - P3 adds a dependency-free i18n framework: JSON catalogs in
   `app/translations`, `?lang=` plus session and `Accept-Language` selection,
   and key-text fallback. `DEFAULT_LOCALE`/`SUPPORTED_LOCALES` configure it;

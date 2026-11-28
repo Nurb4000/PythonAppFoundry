@@ -73,7 +73,7 @@ def register_task(task):
             func=run_task_wrapper,
             trigger=trigger,
             id=f'task_{task.id}',
-            args=[task.id],
+            args=[task.tenant_id, task.id],
             replace_existing=True,
             name=task.name,
         )
@@ -84,20 +84,23 @@ def register_task(task):
         logger.error(f'Failed to register task {task.name}: {e}')
 
 
-def run_task_wrapper(task_id):
+def run_task_wrapper(tenant_id, task_id):
     state = _get_state()
     app = state.scheduler_app
     if app is None:
         return
     now = datetime.now(timezone.utc)
-    # Dedup guard: skip if this task ran within the last 60 seconds
-    last = state.last_run_guard.get(task_id)
+    # Tenant IDs are part of the guard key so identical task IDs in other
+    # tenants cannot suppress a legitimate run.
+    guard_key = f'{tenant_id}:{task_id}'
+    last = state.last_run_guard.get(guard_key)
     if last and now - last < timedelta(seconds=60):
-        logger.info(f'Dedup guard blocked task {task_id} — last run {last} now={now}')
+        logger.info(f'Dedup guard blocked task {guard_key} — last run {last} now={now}')
         return
-    state.last_run_guard[task_id] = now
+    state.last_run_guard[guard_key] = now
 
-    with app.app_context():
+    from app.services.tenant import tenant_context
+    with app.app_context(), tenant_context(tenant_id):
         task = db.session.get(ScheduledTask, task_id)
         if not task or not task.enabled:
             return
@@ -121,8 +124,9 @@ def run_task_wrapper(task_id):
             )
 
 
-def _run_script_in_app_context(app, script, name):
-    with app.app_context():
+def _run_script_in_app_context(app, script, name, tenant_id=None):
+    from app.services.tenant import tenant_context
+    with app.app_context(), tenant_context(tenant_id or 1):
         execute_script(script, source_type='task', source_name=name)
 
 
@@ -157,20 +161,18 @@ def _check_query_reports():
                 continue
             if q.last_run and (now - q.last_run).total_seconds() < 60:
                 continue
-            result = db.session.execute(db.text(q.sql))
-            if result.returns_rows:
-                rows = result.fetchall()
-                if q.email_to and q.email_subject:
-                    cols = list(result.keys())
-                    output = [','.join(cols)]
-                    for row in rows:
-                        output.append(','.join(str(v) if v is not None else '' for v in row))
-                    body = '\n'.join(output)
-                    try:
-                        from app.services.script_runner import _send_email
-                        _send_email(to=q.email_to, subject=q.email_subject, body=body)
-                    except Exception as e:
-                        logger.warning(f'Query report email failed for "{q.name}": {e}')
+            from app.services.tenant_sql import execute_tenant_sql
+            cols, rows = execute_tenant_sql(q.sql)
+            if q.email_to and q.email_subject:
+                output = [','.join(cols)]
+                for row in rows:
+                    output.append(','.join(str(v) if v is not None else '' for v in row))
+                body = '\n'.join(output)
+                try:
+                    from app.services.script_runner import _send_email
+                    _send_email(to=q.email_to, subject=q.email_subject, body=body)
+                except Exception as e:
+                    logger.warning(f'Query report email failed for "{q.name}": {e}')
             q.last_run = now
             db.session.commit()
         except Exception as e:
@@ -283,16 +285,21 @@ def _start_scheduler(app, state):
     state.scheduler = BackgroundScheduler()
     state.scheduler.start()
 
+    from app.services.tenant import iter_tenant_ids, tenant_context
+
+    registered = 0
     with app.app_context():
-        tasks = db.session.query(ScheduledTask).filter_by(enabled=True).all()
-        for task in tasks:
-            register_task(task)
-        db.session.commit()
+        for tenant_id in iter_tenant_ids():
+            with tenant_context(tenant_id):
+                for task in db.session.query(ScheduledTask).filter_by(enabled=True).all():
+                    register_task(task)
+                    registered += 1
+                db.session.commit()
         _ensure_system_jobs(state.scheduler)
 
     logger.info(
         f'Scheduler started PID={os.getpid()} '
-        f'tasks={len(tasks)} jobs={len(state.scheduler.get_jobs())}'
+        f'tasks={registered} jobs={len(state.scheduler.get_jobs())}'
     )
 
 
@@ -319,8 +326,11 @@ def _check_query_reports_wrapper():
     app = state.scheduler_app
     if app is None:
         return
+    from app.services.tenant import iter_tenant_ids, tenant_context
     with app.app_context():
-        _check_query_reports()
+        for tenant_id in iter_tenant_ids():
+            with tenant_context(tenant_id):
+                _check_query_reports()
 
 
 def _check_incoming_mail():
@@ -346,8 +356,11 @@ def _check_incoming_mail_wrapper():
     app = state.scheduler_app
     if app is None:
         return
+    from app.services.tenant import iter_tenant_ids, tenant_context
     with app.app_context():
-        _check_incoming_mail()
+        for tenant_id in iter_tenant_ids():
+            with tenant_context(tenant_id):
+                _check_incoming_mail()
 
 
 def _backup_maintenance():
@@ -404,11 +417,14 @@ def _delivery_maintenance_wrapper():
     app = state.scheduler_app
     if app is None:
         return
+    from app.services.tenant import iter_tenant_ids, tenant_context
     with app.app_context():
-        try:
-            _delivery_maintenance()
-        except Exception as exc:
-            logger.error(f'Delivery maintenance failed: {exc}')
+        for tenant_id in iter_tenant_ids():
+            with tenant_context(tenant_id):
+                try:
+                    _delivery_maintenance()
+                except Exception as exc:
+                    logger.error(f'Delivery maintenance failed for tenant {tenant_id}: {exc}')
 
 
 def refresh_tasks():
@@ -417,14 +433,17 @@ def refresh_tasks():
     sched = state.scheduler
     if sched is None:
         return
+    from app.services.tenant import iter_tenant_ids, tenant_context
+
     for job in sched.get_jobs():
         if job.id.startswith('task_'):
             sched.remove_job(job.id)
-    tasks = db.session.query(ScheduledTask).filter_by(enabled=True).all()
-    for task in tasks:
-        register_task(task)
+    for tenant_id in iter_tenant_ids():
+        with tenant_context(tenant_id):
+            for task in db.session.query(ScheduledTask).filter_by(enabled=True).all():
+                register_task(task)
+            db.session.commit()
     _ensure_system_jobs(sched)
-    db.session.commit()
 
 
 # ── Backwards-compatible module-level proxies ────────────────────────────────

@@ -62,6 +62,39 @@ def verify_webhook_signature(body: bytes, provided_signature: str, secret: str) 
     return _hmac.compare_digest(expected, provided_signature)
 
 
+def webhook_target_tenants(webhook_slug, provided_token=None, raw_body=None,
+                           provided_signature=None):
+    """Resolve which tenants own a webhook slug and accept its credentials.
+
+    Returns ``(authenticated, configured, unconfigured)`` tenant ID lists.
+    Callers must reject ambiguous matches instead of fanning a delivery out to
+    several organizations.
+    """
+    from app.services.tenant import iter_tenant_ids, tenant_context
+
+    authenticated = []
+    configured = []
+    unconfigured = []
+    for tenant_id in iter_tenant_ids():
+        with tenant_context(tenant_id):
+            triggers = db.session.query(Trigger).filter_by(
+                event_type='webhook', target_table=webhook_slug, enabled=True
+            ).all()
+            if not triggers:
+                continue
+            accepted, has_credentials = webhook_auth_status(
+                webhook_slug, provided_token=provided_token,
+                raw_body=raw_body, provided_signature=provided_signature,
+            )
+            if has_credentials:
+                configured.append(tenant_id)
+                if accepted:
+                    authenticated.append(tenant_id)
+            else:
+                unconfigured.append(tenant_id)
+    return authenticated, configured, unconfigured
+
+
 def webhook_auth_status(webhook_slug, provided_token=None, raw_body=None,
                         provided_signature=None):
     """Return ``(authenticated, credentials_configured)`` for a webhook slug.

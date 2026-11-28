@@ -1,12 +1,15 @@
 """F2: tenants are persisted boundaries, not routing labels."""
 import bcrypt
+import pytest
 
 from app import db
-from app.models import Group, Module, Tenant, TenantMembership, User
+from app.models import Group, Module, Tenant, TenantMembership, Trigger, User
 from app.services.api_key import create_api_key
 from app.services.tenant import (
     create_tenant, get_current_tenant_id, tenant_context, unscoped_query,
 )
+from app.services.tenant_sql import execute_tenant_sql
+from app.services.triggers import webhook_target_tenants
 
 
 def _user(username, role='admin'):
@@ -205,3 +208,73 @@ class TestRequestTenantBinding:
         assert 'Alpha only' in body
         assert 'Beta only' not in body
         assert client.get(f'/__admin/data/modules/{second_module_id}/edit').status_code == 404
+
+
+class TestRawSqlAndWebhookBoundaries:
+    def test_raw_sql_is_scoped_to_the_active_tenant(self, app_context, clean_db):
+        first = create_tenant('SQL first', 'sql-first')
+        second = create_tenant('SQL second', 'sql-second')
+        with tenant_context(first.id):
+            db.session.add(Module(
+                name='Alpha SQL', slug='alpha-sql', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+        with tenant_context(second.id):
+            db.session.add(Module(
+                name='Beta SQL', slug='beta-sql', version='1.0.0', author='Test'
+            ))
+            db.session.commit()
+
+        with tenant_context(first.id):
+            _columns, rows = execute_tenant_sql('SELECT name FROM modules')
+            names = [row[0] for row in rows]
+            assert 'Alpha SQL' in names
+            assert 'Beta SQL' not in names
+            with pytest.raises(ValueError):
+                execute_tenant_sql('SELECT * FROM main.modules')
+
+        with tenant_context(second.id):
+            _columns, rows = execute_tenant_sql('SELECT name FROM modules')
+            names = [row[0] for row in rows]
+            assert 'Beta SQL' in names
+            assert 'Alpha SQL' not in names
+
+    def test_webhook_slugs_resolve_to_one_authorized_tenant(
+            self, client, app_context, clean_db):
+        first = create_tenant('Hook first', 'hook-first')
+        second = create_tenant('Hook second', 'hook-second')
+        with tenant_context(first.id):
+            module_id = db.session.query(Module).filter_by(
+                slug='system-automation'
+            ).one().id
+            db.session.add(Trigger(
+                module_id=module_id, name='first hook', event_type='webhook',
+                target_table='shared-hook', auth_token='first-token', enabled=True,
+            ))
+            db.session.commit()
+        with tenant_context(second.id):
+            module_id = db.session.query(Module).filter_by(
+                slug='system-automation'
+            ).one().id
+            db.session.add(Trigger(
+                module_id=module_id, name='second hook', event_type='webhook',
+                target_table='shared-hook', auth_token='second-token', enabled=True,
+            ))
+            db.session.commit()
+
+        accepted, configured, unconfigured = webhook_target_tenants(
+            'shared-hook', provided_token='first-token'
+        )
+        assert accepted == [first.id]
+        assert configured == [first.id, second.id]
+        assert unconfigured == []
+
+        assert client.post(
+            '/__api/webhook/shared-hook?token=first-token', json={'ok': True}
+        ).status_code == 200
+        assert client.post(
+            '/__api/webhook/shared-hook?token=second-token', json={'ok': True}
+        ).status_code == 200
+        assert client.post(
+            '/__api/webhook/shared-hook?token=wrong-token', json={'ok': True}
+        ).status_code == 401

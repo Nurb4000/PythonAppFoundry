@@ -245,10 +245,8 @@ def api_run_query(id):
         # Validation messages are authored by us and safe to show to the caller.
         return jsonify({'error': str(e)}), 400
     try:
-        result = db.session.execute(db.text(sql))
-        if result.returns_rows:
-            columns = list(result.keys())
-            rows = [list(r) for r in result.fetchall()]
+        from app.services.tenant_sql import execute_tenant_sql
+        columns, rows = execute_tenant_sql(sql)
         if q.chart_type != 'none' and q.label_column and q.data_columns:
             label_idx = None
             for i, c in enumerate(columns):
@@ -320,14 +318,6 @@ def api_webhook(slug):
     # Capture raw body before Flask consumes it (needed for HMAC verification)
     raw_body = request.get_data(cache=True)
 
-    # Rate limiting per webhook slug
-    client_ip = request.remote_addr or 'unknown'
-    limited, rate_msg = _webhook_limiter.is_rate_limited(f'webhook:{slug}:{client_ip}')
-    if limited:
-        log_event('webhook_rejected', 'webhook', entity_name=slug,
-                  details='reason=rate_limited')
-        return jsonify({'error': rate_msg}), 429
-
     # Extract payload from request
     if request.is_json:
         payload = request.get_json(silent=True) or {}
@@ -342,19 +332,52 @@ def api_webhook(slug):
     # Extract HMAC signature from header
     provided_signature = request.headers.get('X-Webhook-Signature', '')
 
-    # Fail closed: a configured webhook must present a valid token or HMAC
-    # signature before any trigger is fired (S7). Legacy senders can opt out
-    # temporarily with WEBHOOK_ALLOW_UNAUTHENTICATED=true.
-    from app.services.triggers import webhook_auth_status
-    authenticated, _configured = webhook_auth_status(
+    # Resolve the owning tenant from the slug and its credentials. Webhook URLs
+    # are public, so identical slugs in different tenants must never fan out.
+    from app.services.tenant import get_current_tenant_id, set_current_tenant_id
+    from app.services.triggers import webhook_target_tenants
+
+    allow_unauthenticated = current_app.config.get(
+        'WEBHOOK_ALLOW_UNAUTHENTICATED', False
+    )
+    accepted, configured, unconfigured = webhook_target_tenants(
         slug, provided_token=provided_token, raw_body=raw_body,
         provided_signature=provided_signature,
     )
-    if not authenticated and not current_app.config.get(
-            'WEBHOOK_ALLOW_UNAUTHENTICATED', False):
+    if configured:
+        if len(accepted) == 1:
+            tenant_id = accepted[0]
+        elif allow_unauthenticated and not accepted and len(configured) == 1:
+            tenant_id = configured[0]
+        else:
+            reason = 'ambiguous_webhook_tenant' if len(accepted) > 1 else 'authentication_required'
+            status = 409 if reason == 'ambiguous_webhook_tenant' else 401
+            log_event('webhook_rejected', 'webhook', entity_name=slug,
+                      details=f'reason={reason}')
+            return jsonify({'error': 'Webhook tenant could not be authorized'}), status
+        authenticated = not allow_unauthenticated or bool(accepted)
+    else:
+        if len(unconfigured) > 1:
+            log_event('webhook_rejected', 'webhook', entity_name=slug,
+                      details='reason=ambiguous_webhook_tenant')
+            return jsonify({'error': 'Webhook tenant is ambiguous'}), 409
+        tenant_id = unconfigured[0] if unconfigured else get_current_tenant_id()
+        authenticated = True
+
+    set_current_tenant_id(tenant_id)
+    from flask import g
+    g.pop('_tenant_membership', None)
+
+    # Rate limiting is tenant-qualified so one tenant cannot exhaust another's
+    # webhook budget when both use the same slug.
+    client_ip = request.remote_addr or 'unknown'
+    limited, rate_msg = _webhook_limiter.is_rate_limited(
+        f'webhook:{tenant_id}:{slug}:{client_ip}'
+    )
+    if limited:
         log_event('webhook_rejected', 'webhook', entity_name=slug,
-                  details='reason=authentication_required')
-        return jsonify({'error': 'Webhook authentication required'}), 401
+                  details='reason=rate_limited')
+        return jsonify({'error': rate_msg}), 429
 
     # Idempotency: a sender-supplied key makes a delivery effectively once-only
     # across workers. Replays return the original response without re-firing.

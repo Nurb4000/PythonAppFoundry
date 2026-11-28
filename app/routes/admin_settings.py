@@ -1,6 +1,6 @@
 from flask import Blueprint, request, redirect, url_for, flash
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import platform_admin_required, render_admin
 from app.models import Setting
 from app.services.audit import log_audit, redact_mapping
 
@@ -8,7 +8,7 @@ settings_bp = Blueprint('settings', __name__)
 
 
 @settings_bp.route('/', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def edit_settings():
     if request.method == 'POST':
@@ -122,7 +122,7 @@ def edit_settings():
 
 
 @settings_bp.route('/test-email', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def test_email():
     if request.method == 'GET':

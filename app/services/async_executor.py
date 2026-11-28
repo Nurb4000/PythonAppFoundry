@@ -81,6 +81,9 @@ def _reserve_execution(app, source_type, source_name, script, correlation_id):
     tenant_id = get_current_tenant_id()
 
     if stale_after > 0:
+        # Capacity and stale recovery are platform-wide by design: every worker
+        # competes for one shared queue. This raw statement deliberately has no
+        # tenant predicate and only touches stale rows from dead workers.
         db.session.execute(
             text("UPDATE script_executions SET status = 'error', "
                  "error_message = 'Recovered stale execution after worker restart' "

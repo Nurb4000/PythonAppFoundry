@@ -462,6 +462,7 @@ def create_app(config_class=None):
                     site_tag=site_tag,
                     username=current_user.username,
                     role=effective_role(),
+                    platform_admin=current_user.role == 'admin',
                     tenant_options=tenant_options,
                     current_tenant_id=get_current_tenant_id(),
                 )
