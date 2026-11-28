@@ -14,7 +14,7 @@ def health_page():
     """Detailed health check page for admins."""
     from flask import current_app
     from app import db
-    from app.services.scheduler import _scheduler
+    from app.services.scheduler import get_scheduler
     from app.services.async_executor import _pool, _max_workers
     from app.services.triggers import get_dead_letter_queue
     from app.services.credential_store import _get_key_path
@@ -27,9 +27,10 @@ def health_page():
     uptime = now - current_app.config.get('_start_time', now)
     
     # Scheduler status
+    scheduler = get_scheduler()
     scheduler_status = {'status': 'ok', 'jobs': 0}
-    if _scheduler:
-        scheduler_status['jobs'] = len(_scheduler.get_jobs())
+    if scheduler is not None:
+        scheduler_status['jobs'] = len(scheduler.get_jobs())
     else:
         scheduler_status['status'] = 'warning'
         scheduler_status['message'] = 'not initialized'

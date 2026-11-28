@@ -310,3 +310,35 @@ class TestAsyncExecutionStatus:
         entry = DeadLetterEntry.query.filter_by(trigger_name=trigger.name).first()
         assert entry is not None
         assert 'boom' in entry.error_message
+
+
+class TestSchedulerLifecycle:
+    """C5/C6: system jobs survive refreshes; health checks see the live scheduler."""
+
+    def test_system_jobs_survive_refresh(self, app, app_context):
+        from app.services.scheduler import get_scheduler, refresh_tasks
+
+        sched = get_scheduler()
+        if sched is None:
+            pytest.skip('APScheduler is not installed')
+        job_ids = {job.id for job in sched.get_jobs()}
+        assert '_query_report_check' in job_ids
+        assert '_incoming_mail_check' in job_ids
+
+        refresh_tasks()
+
+        job_ids = {job.id for job in sched.get_jobs()}
+        assert '_query_report_check' in job_ids
+        assert '_incoming_mail_check' in job_ids
+
+    def test_healthz_reports_live_scheduler(self, app, app_context, client):
+        from app.services.scheduler import get_scheduler
+
+        sched = get_scheduler()
+        if sched is None:
+            pytest.skip('APScheduler is not installed')
+        resp = client.get('/healthz')
+        assert resp.status_code == 200
+        component = resp.get_json()['components']['scheduler']
+        assert component['status'] == 'ok'
+        assert component['jobs'] == len(sched.get_jobs())

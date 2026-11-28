@@ -29,6 +29,17 @@ def _get_state():
         return _ModuleState()
 
 
+def get_scheduler():
+    """Return the live scheduler from AppState.
+
+    The module-level ``_scheduler`` alias is intentionally *not* authoritative:
+    it is initialised to ``None`` at import time and is never updated when
+    ``init_scheduler()`` stores the real scheduler in AppState. Health checks
+    and the dashboard must use this accessor instead (Phase 1, C6).
+    """
+    return _get_state().scheduler
+
+
 class _ModuleState:
     """Backwards-compatible module-level state (used outside app context)."""
     scheduler = None
@@ -165,6 +176,32 @@ def _check_query_reports():
             logger.warning(f'Scheduled query report "{q.name}" failed: {e}')
 
 
+_SYSTEM_JOBS = ('_query_report_check', '_incoming_mail_check')
+
+
+def _ensure_system_jobs(sched):
+    """Add the always-on system jobs if they are missing (Phase 1, C5)."""
+    jobs = {job.id for job in sched.get_jobs()}
+    if '_query_report_check' not in jobs:
+        sched.add_job(
+            func=_check_query_reports_wrapper,
+            trigger='interval',
+            minutes=1,
+            id='_query_report_check',
+            replace_existing=True,
+            name='Query Report Check',
+        )
+    if '_incoming_mail_check' not in jobs:
+        sched.add_job(
+            func=_check_incoming_mail_wrapper,
+            trigger='interval',
+            minutes=1,
+            id='_incoming_mail_check',
+            replace_existing=True,
+            name='Incoming Mail Check',
+        )
+
+
 def init_scheduler(app):
     """Initialize the scheduler, storing state in AppState for multi-process support."""
     from app.services.app_state import get_state
@@ -185,22 +222,7 @@ def init_scheduler(app):
             for task in tasks:
                 register_task(task)
             db.session.commit()
-            state.scheduler.add_job(
-                func=_check_query_reports_wrapper,
-                trigger='interval',
-                minutes=1,
-                id='_query_report_check',
-                replace_existing=True,
-                name='Query Report Check',
-            )
-            state.scheduler.add_job(
-                func=_check_incoming_mail_wrapper,
-                trigger='interval',
-                minutes=1,
-                id='_incoming_mail_check',
-                replace_existing=True,
-                name='Incoming Mail Check',
-            )
+            _ensure_system_jobs(state.scheduler)
 
         logger.info(
             f'Scheduler started PID={os.getpid()} '
@@ -249,14 +271,18 @@ def _check_incoming_mail_wrapper():
 
 
 def refresh_tasks():
+    """Reload user tasks without dropping the always-on system jobs (C5)."""
     state = _get_state()
     sched = state.scheduler
     if sched is None:
         return
-    sched.remove_all_jobs()
+    for job in sched.get_jobs():
+        if job.id.startswith('task_'):
+            sched.remove_job(job.id)
     tasks = db.session.query(ScheduledTask).filter_by(enabled=True).all()
     for task in tasks:
         register_task(task)
+    _ensure_system_jobs(sched)
     db.session.commit()
 
 
@@ -266,13 +292,26 @@ def refresh_tasks():
 
 class _SchedulerProxy:
     """Lazy proxy that forwards attribute access to AppState.scheduler."""
+
+    def __bool__(self):
+        return get_scheduler() is not None
+
+    def __getattr__(self, name):
+        sched = get_scheduler()
+        if sched is None:
+            if name == 'get_jobs':
+                return list
+            raise AttributeError('scheduler is not initialized')
+        return getattr(sched, name)
+
     @property
     def scheduler(self):
-        state = _get_state()
-        return state.scheduler
+        return get_scheduler()
 
 
-# Module-level aliases for backwards compatibility
-_scheduler = None  # Fallback; resolved dynamically via _get_state()
+# Module-level aliases for backwards compatibility. ``_scheduler`` is a lazy
+# proxy so old imports see the live AppState scheduler rather than a stale
+# ``None`` (Phase 1, C6). New code should call get_scheduler() directly.
+_scheduler = _SchedulerProxy()
 _app = None
 _last_run_guard = {}

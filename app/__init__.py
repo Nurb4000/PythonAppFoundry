@@ -199,9 +199,10 @@ def create_app(config_class=None):
         
         # Check scheduler status
         try:
-            from app.services.scheduler import _scheduler
-            if _scheduler is not None:
-                job_count = len(_scheduler.get_jobs())
+            from app.services.scheduler import get_scheduler
+            sched = get_scheduler()
+            if sched is not None:
+                job_count = len(sched.get_jobs())
                 checks['components']['scheduler'] = {
                     'status': 'ok',
                     'jobs': job_count

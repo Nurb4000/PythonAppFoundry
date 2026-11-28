@@ -8,7 +8,8 @@ dashboard_bp = Blueprint('dashboard', __name__)
 _dashboard_start_time = None
 
 def _get_scheduler_info():
-    from app.services.scheduler import _scheduler as sched
+    from app.services.scheduler import get_scheduler
+    sched = get_scheduler()
     if sched is None:
         return {'running': False, 'jobs': []}
     jobs = []
