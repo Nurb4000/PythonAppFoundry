@@ -6,6 +6,7 @@ from app.models import Setting, Module
 from app.services.ai_assistant import _call_llm, _build_system_prompt
 from app.services.bundle import import_module
 from app.services.audit import log_audit
+from app.services.csrf import csrf_protect
 
 bpmn_bp = Blueprint('bpmn', __name__, url_prefix='/__admin/bpmn')
 
@@ -67,6 +68,7 @@ def load_bpmn(module_id):
 
 @bpmn_bp.route('/convert', methods=['POST'])
 @_developer_or_admin_required
+@csrf_protect
 def convert():
     data = request.get_json()
     bpmn_xml = data.get('bpmn_xml', '')
@@ -106,6 +108,7 @@ Generate a complete platform module XML that implements this workflow."""
 
 @bpmn_bp.route('/import', methods=['POST'])
 @_developer_or_admin_required
+@csrf_protect
 def import_route():
     data = request.get_json()
     xml_str = data.get('xml', '')

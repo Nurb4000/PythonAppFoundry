@@ -14,7 +14,10 @@ nav a:hover { background: #e0e0e0; }
 <body>
 <div class="chat-layout">
 <nav>
-<a href="{{ url_for('chat.new_session') }}" style="background:#28a745;color:#fff;text-align:center;padding:0.5rem;border-radius:4px;margin-bottom:1rem">+ New Module</a>
+<form method="POST" action="{{ url_for('chat.new_session') }}" style="margin:0 0 1rem 0;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" style="background:#28a745;color:#fff;border:none;width:100%;padding:0.5rem;border-radius:4px;cursor:pointer;">+ New Module</button>
+</form>
 <h3>Sessions</h3>
 {% for s in sessions %}
 <a href="{{ url_for('chat.view_session', id=s.id) }}">{{ s.title }}</a>

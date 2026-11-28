@@ -1,6 +1,7 @@
 """Admin routes for API log viewing."""
 from flask import Blueprint, request, redirect, url_for, jsonify
 from app.services.admin_utils import admin_required, render_admin
+from app.services.csrf import csrf_protect
 from app import db
 from app.models import ApiLog, ApiKey
 
@@ -102,11 +103,18 @@ def export_api_logs():
 @api_logs_bp.route('/clear')
 @admin_required
 def clear_api_logs():
-    """Clear all API logs (with confirmation)."""
-    if request.args.get('confirm') == 'true':
-        count = db.session.query(ApiLog).count()
-        db.session.query(ApiLog).delete()
-        db.session.commit()
-        from flask import flash
-        flash(f'Cleared {count} API log entries', 'info')
+    """Render a confirmation page; clearing requires a POST (S14)."""
+    return render_admin('Clear API Logs', 'admin/api_logs/clear_confirm.html')
+
+
+@api_logs_bp.route('/clear', methods=['POST'])
+@admin_required
+@csrf_protect
+def clear_api_logs_confirm():
+    """Delete all API logs after an explicit CSRF-protected POST."""
+    count = db.session.query(ApiLog).count()
+    db.session.query(ApiLog).delete()
+    db.session.commit()
+    from flask import flash
+    flash(f'Cleared {count} API log entries', 'info')
     return redirect(url_for('admin.api_logs.list_api_logs'))

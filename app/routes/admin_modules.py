@@ -168,7 +168,9 @@ def delete_module(id):
     dependencies = []
     if has_dependencies(id):
         dependencies = get_dependencies(id)
-    if dependencies and request.method == 'GET':
+    # GET only renders a confirmation page; deletion happens on a
+    # CSRF-protected POST (Phase 1, S14).
+    if request.method == 'GET':
         return render_admin(f'Delete Module: {name}', 'admin/modules/delete_confirm.html', name=name, dependencies=dependencies)
     from app.models import DynamicTableRegistry
     dyn_tables = {r.table_name for r in DynamicTableRegistry.query.filter_by(module_id=m.id)}

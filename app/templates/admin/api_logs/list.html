@@ -16,7 +16,7 @@
     <button type="submit" style="padding:4px 12px;">Filter</button>
   </form>
   <a href="{{ url_for('admin.api_logs.export_api_logs', method=method, status_code=status_code, api_key_id=api_key_id) }}" style="margin-left:auto;padding:4px 12px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;text-decoration:none;">Export JSON</a>
-  <a href="{{ url_for('admin.api_logs.clear_api_logs', confirm='true') }}" onclick="return confirm('Clear all API logs?');" style="padding:4px 12px;background:#dc3545;color:#fff;border:none;border-radius:4px;cursor:pointer;text-decoration:none;">Clear</a>
+  <a href="{{ url_for('admin.api_logs.clear_api_logs') }}" style="padding:4px 12px;background:#dc3545;color:#fff;border-radius:4px;text-decoration:none;">Clear</a>
 </div>
 
 <div class="table-wrap">

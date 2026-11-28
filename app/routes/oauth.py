@@ -6,6 +6,7 @@ from app.services.oauth import (
     get_authorize_url,
     authenticate_with_oauth,
 )
+from app.services.csrf import csrf_protect
 from app import db
 from flask_login import login_user
 
@@ -105,6 +106,7 @@ def linked_accounts():
 
 
 @oauth_bp.route('/unlink/<provider_id>', methods=['POST'])
+@csrf_protect
 def unlink(provider_id):
     """Unlink an OAuth provider from the current user.
 

@@ -45,7 +45,11 @@ class TestApiEndpointsRestored:
         db.session.add(q)
         db.session.commit()
 
-        resp = logged_in_client.post(f'/__api/queries/{q.id}/run', data={})
+        with logged_in_client.session_transaction() as sess:
+            sess['csrf_token'] = 'phase0-csrf-token'
+        resp = logged_in_client.post(
+            f'/__api/queries/{q.id}/run', data={'csrf_token': 'phase0-csrf-token'}
+        )
         assert resp.status_code == 200
         assert resp.get_json()['rows'] == [[1]]
 
@@ -56,8 +60,11 @@ class TestApiEndpointsRestored:
         db.session.add(q)
         db.session.commit()
 
+        with logged_in_client.session_transaction() as sess:
+            sess['csrf_token'] = 'phase0-csrf-token'
         resp = logged_in_client.post(
-            f'/__api/queries/{q.id}/run', data={'sql': 'DROP TABLE users'}
+            f'/__api/queries/{q.id}/run',
+            data={'sql': 'DROP TABLE users', 'csrf_token': 'phase0-csrf-token'},
         )
         assert resp.status_code == 400
         assert 'error' in resp.get_json()

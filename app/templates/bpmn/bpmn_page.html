@@ -49,6 +49,7 @@ body { font-family: system-ui, sans-serif; margin: 0; background: #fff; color: #
 </style>
 </head>
 <body>
+<input type="hidden" id="csrf_token" value="{{ csrf_token() }}">
 <div class="layout">
 <div class="sidebar">
 <div class="section" style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -202,7 +203,10 @@ function convertToModule() {
   modeler.saveXML({ format: true }).then(function(r) {
     fetch('/__admin/bpmn/convert', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': document.getElementById('csrf_token').value,
+      },
       body: JSON.stringify({ bpmn_xml: r.xml, description: description }),
     })
     .then(function(resp) { return resp.json(); })
@@ -226,7 +230,10 @@ function importModule() {
   modeler.saveXML({ format: true }).then(function(r) {
     fetch('/__admin/bpmn/import', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': document.getElementById('csrf_token').value,
+      },
       body: JSON.stringify({
         xml: xml,
         bpmn_xml: r.xml,

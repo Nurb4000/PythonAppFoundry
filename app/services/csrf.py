@@ -1,6 +1,11 @@
 import secrets
 import functools
-from flask import request, session, abort, redirect, url_for
+from flask import g, request, session, abort
+
+
+def _csrf_exempt_request():
+    """API-key requests are not cookie-authenticated and need no CSRF token."""
+    return getattr(g, '_api_key_id', None) is not None
 
 
 def generate_csrf_token():
@@ -19,9 +24,10 @@ def validate_csrf_token(token):
 def csrf_protect(f):
     @functools.wraps(f)
     def wrapper(*args, **kwargs):
-        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and not _csrf_exempt_request():
             form_token = request.form.get('csrf_token', '')
-            header_token = request.headers.get('X-CSRF-Token', '')
+            header_token = (request.headers.get('X-CSRF-Token', '')
+                            or request.headers.get('X-CSRFToken', ''))
             json_token = ''
             if request.is_json:
                 json_data = request.get_json(silent=True) or {}

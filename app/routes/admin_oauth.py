@@ -1,11 +1,27 @@
 """Admin routes for OAuth provider management."""
+import bcrypt
 from flask import Blueprint, request, redirect, url_for, flash, jsonify
+from flask_login import current_user
 from app.services.admin_utils import admin_required, render_admin
+from app.services.csrf import csrf_protect
 from app import db
 from app.models import OAuthProvider, OAuthToken
 from app.services.oauth import setup_builtin_providers
 
 oauth_admin_bp = Blueprint('oauth_admin', __name__)
+
+
+def _password_confirmed():
+    """Require the admin's current password before changing OAuth secrets."""
+    supplied = request.form.get('current_password', '')
+    if not supplied or not getattr(current_user, 'password_hash', None):
+        return False
+    try:
+        return bcrypt.checkpw(
+            supplied.encode('utf-8'), current_user.password_hash.encode('utf-8')
+        )
+    except (ValueError, TypeError):
+        return False
 
 
 @oauth_admin_bp.route('/')
@@ -21,6 +37,7 @@ def list_providers():
 
 @oauth_admin_bp.route('/<provider_id>/configure', methods=['GET', 'POST'])
 @admin_required
+@csrf_protect
 def configure_provider(provider_id):
     """Configure an OAuth provider (client_id, client_secret, enable/disable)."""
     provider = OAuthProvider.query.filter_by(provider_id=provider_id).first()
@@ -29,8 +46,13 @@ def configure_provider(provider_id):
         return redirect(url_for('admin.oauth_admin.list_providers'))
 
     if request.method == 'POST':
+        new_secret = request.form.get('client_secret', '').strip()
+        if new_secret != provider.client_secret and not _password_confirmed():
+            flash('Current password is required to change the client secret', 'error')
+            return redirect(request.url)
+
         provider.client_id = request.form.get('client_id', '').strip()
-        provider.client_secret = request.form.get('client_secret', '').strip()
+        provider.client_secret = new_secret
         provider.enabled = 'enabled' in request.form
         provider.scopes = request.form.get('scopes', provider.scopes).strip()
 
@@ -58,6 +80,7 @@ def linked_accounts():
 
 @oauth_admin_bp.route('/<token_id>/unlink', methods=['POST'])
 @admin_required
+@csrf_protect
 def unlink_account(token_id):
     """Unlink an OAuth account from a user."""
     token = db.session.get(OAuthToken, token_id)

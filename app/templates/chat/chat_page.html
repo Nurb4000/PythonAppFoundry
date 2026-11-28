@@ -35,7 +35,10 @@ nav .new-btn { background: #28a745; color: #fff; text-align: center; padding: 0.
 <body>
 <div class="chat-layout">
 <nav>
-<a class="new-btn" href="{{ url_for('chat.new_session') }}">+ New Module</a>
+<form method="POST" action="{{ url_for('chat.new_session') }}" style="margin:0;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="new-btn" style="width:100%;border:none;cursor:pointer;">+ New Module</button>
+</form>
 <h3>Sessions</h3>
 {% for s in sessions %}
 <a href="{{ url_for('chat.view_session', id=s.id) }}" {% if s.id == session.id %}class="active"{% endif %}>{{ s.title }}</a>
@@ -46,11 +49,13 @@ nav .new-btn { background: #28a745; color: #fff; text-align: center; padding: 0.
 <h2>{{ session.title }}</h2>
 <div>
 <form method="POST" action="{{ url_for('chat.delete_session', id=session.id) }}" style="display:inline" onsubmit="return confirm('Delete this session? This cannot be undone.')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button type="submit" style="background:#dc3545;color:#fff;border:none;padding:0.3rem 0.75rem;border-radius:4px;cursor:pointer;margin-right:0.5rem;">Delete</button>
 </form>
 {% if session.latest_xml %}
 <button class="btn-preview" onclick="previewXml()">Preview XML</button>
 <form method="POST" action="{{ url_for('chat.import_module_route', id=session.id) }}" style="display:inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="text" name="version_comment" placeholder="Version comment (optional)" style="padding:0.3rem 0.5rem;border:1px solid #ccc;border-radius:4px;margin-right:0.5rem;width:180px;font-size:0.85rem;">
   <button class="btn-import" type="submit">Import Module</button>
 </form>
@@ -67,6 +72,7 @@ nav .new-btn { background: #28a745; color: #fff; text-align: center; padding: 0.
 {% endfor %}
 </div>
 <form class="input-area" id="chatForm" method="POST" action="{{ url_for('chat.send_message', id=session.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <textarea name="message" rows="4" placeholder="Describe the module you want..." required autofocus></textarea>
 <button type="submit" id="sendBtn">Send</button>
 </form>

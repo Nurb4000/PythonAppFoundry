@@ -1,5 +1,8 @@
 <div style="display:flex;gap:0.75rem;align-items:center;margin-bottom:1rem;">
-  <a href="{{ url_for('admin.backup.backup_database') }}">Create New Backup</a>
+  <form method="POST" action="{{ url_for('admin.backup.create_backup_route') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Create New Backup</button>
+  </form>
 </div>
 {% if backups %}
 <div class="table-wrap">

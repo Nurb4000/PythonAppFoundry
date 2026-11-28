@@ -21,7 +21,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
 | S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Done | `fix(security): escape script-generated markup` |
 | S11 | Sanitize/escape incoming email HTML | Done | `fix(security): sandbox untrusted incoming email HTML` |
-| S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | Pending | — |
+| S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | In progress (CSRF/GET/refine done) | `fix(security): close CSRF gaps and stop GET state changes` |
 
 ## Verification log
 
@@ -45,6 +45,7 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after C2) | 249 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest -q` (after C9/C10) | 253 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest -q` (after S7) | 257 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest -q` (after S12/S13/S14/S17/S18) | 266 passed, 1 skipped |
 
 ## Operational notes
 
@@ -75,6 +76,13 @@ _Updated after each commit with commands and results._
   `ASYNC_MAX_CONCURRENT_EXECUTIONS` (default 50, `0` disables); full queues
   return HTTP 503. Rows stuck from a dead worker are recovered after
   `ASYNC_STALE_AFTER_SECONDS` (default 300) so the cap cannot wedge forever.
+- All cookie-authenticated POSTs that change state now require a CSRF token
+  (chat, OAuth, BPMN, module import/upload/query-run, API-log clear, backup
+  creation, module deletion). Requests authenticated with `X-API-Key` are
+  exempt because they are not cookie-driven; templates and BPMN `fetch()`
+  calls now send the token. Destructive GET routes render a confirmation page
+  only — log clearing, backup creation, and module deletion require POST.
+  `/__admin/chat/refine/<id>` is POST-only and developer/admin-only.
 
 
 ## Deferred to Phase 2

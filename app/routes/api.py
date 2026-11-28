@@ -6,6 +6,7 @@ from flask_login import current_user
 from app import db
 from app.models import Module, User, Route, Script, Form, ScheduledTask, Trigger
 from app.services.bundle import export_module, import_module
+from app.services.csrf import csrf_protect
 from app.services.sql_builder import validate_read_only
 
 api_bp = Blueprint('api', __name__)
@@ -81,6 +82,7 @@ def api_export(slug):
 
 @api_bp.route('/modules/import', methods=['POST'])
 @admin_required
+@csrf_protect
 def api_import():
     if 'file' not in request.files:
         return jsonify({'error': 'No file uploaded'}), 400
@@ -120,6 +122,7 @@ def api_list_modules():
 
 @api_bp.route('/upload', methods=['POST'])
 @api_key_or_login_required
+@csrf_protect
 def api_upload_file():
     """Upload a file and return JSON with the upload details."""
     if 'file' not in request.files:
@@ -177,6 +180,7 @@ def api_list_uploads():
 
 @api_bp.route('/queries/<int:id>/run', methods=['POST'])
 @api_key_or_login_required
+@csrf_protect
 def api_run_query(id):
     from app.models import QueryReport
     q = QueryReport.query.get_or_404(id)

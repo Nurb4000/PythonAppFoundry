@@ -1,7 +1,10 @@
-from flask import Blueprint, request, jsonify, render_template, redirect, url_for, flash
+from functools import wraps
+
+from flask import Blueprint, abort, request, jsonify, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app import db
+from app.services.csrf import csrf_protect
 from app.models import ChatSession, ChatMessage, Module
 from app.services.ai_assistant import chat_completion
 from app.services.bundle import import_module, export_module
@@ -10,6 +13,15 @@ from app.services.audit import log_audit
 chat_bp = Blueprint('chat', __name__, url_prefix='/__admin/chat')
 
 
+def developer_required(f):
+    """Only developers/admins may refine modules through the AI chat."""
+    @wraps(f)
+    @login_required
+    def wrapper(*args, **kwargs):
+        if current_user.role not in ('admin', 'developer'):
+            abort(403)
+        return f(*args, **kwargs)
+    return wrapper
 
 
 @chat_bp.route('/')
@@ -21,8 +33,9 @@ def index():
     return render_template('chat/no_session.html', sessions=sessions)
 
 
-@chat_bp.route('/new')
+@chat_bp.route('/new', methods=['POST'])
 @login_required
+@csrf_protect
 def new_session():
     session = ChatSession(user_id=current_user.id)
     db.session.add(session)
@@ -53,6 +66,7 @@ def view_session(id):
 
 @chat_bp.route('/<int:id>/delete', methods=['POST'])
 @login_required
+@csrf_protect
 def delete_session(id):
     session = ChatSession.query.get_or_404(id)
     if session.user_id != current_user.id and current_user.role != 'admin':
@@ -66,6 +80,7 @@ def delete_session(id):
 
 @chat_bp.route('/<int:id>/send', methods=['POST'])
 @login_required
+@csrf_protect
 def send_message(id):
     session = ChatSession.query.get_or_404(id)
     if session.user_id != current_user.id and current_user.role != 'admin':
@@ -107,6 +122,7 @@ def send_message(id):
 
 @chat_bp.route('/<int:id>/import', methods=['POST'])
 @login_required
+@csrf_protect
 def import_module_route(id):
     session = ChatSession.query.get_or_404(id)
     if session.user_id != current_user.id and current_user.role != 'admin':
@@ -150,8 +166,9 @@ def get_xml(id):
     return session.latest_xml or '', 200, {'Content-Type': 'text/plain'}
 
 
-@chat_bp.route('/refine/<int:id>')
-@login_required
+@chat_bp.route('/refine/<int:id>', methods=['POST'])
+@developer_required
+@csrf_protect
 def refine_module(id):
     module = Module.query.get_or_404(id)
     xml_str = export_module(module)

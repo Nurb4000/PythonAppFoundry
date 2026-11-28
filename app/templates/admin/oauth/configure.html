@@ -20,6 +20,13 @@
   </div>
 
   <div style="margin-bottom:12px;">
+    <label for="current_password" style="display:block;font-weight:600;margin-bottom:4px;">Current password (required to change the secret)</label>
+    <input type="password" id="current_password" name="current_password"
+           style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;"
+           placeholder="Leave blank unless changing the client secret">
+  </div>
+
+  <div style="margin-bottom:12px;">
     <label for="scopes" style="display:block;font-weight:600;margin-bottom:4px;">Scopes</label>
     <input type="text" id="scopes" name="scopes" value="{{ provider.scopes }}"
            style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;"

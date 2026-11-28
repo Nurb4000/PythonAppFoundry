@@ -10,6 +10,14 @@ backup_bp = Blueprint('backup', __name__)
 @backup_bp.route('/')
 @admin_required
 def backup_database():
+    """Render a confirmation page; creating a backup requires a POST (S14)."""
+    return render_admin('Create Backup', 'admin/backup/create_confirm.html')
+
+
+@backup_bp.route('/create', methods=['POST'])
+@admin_required
+@csrf_protect
+def create_backup_route():
     """Create a database backup."""
     from app.services.backup import create_backup
     try:

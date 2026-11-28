@@ -140,6 +140,7 @@ class TestApiLogAdminRoutes:
         assert resp.mimetype == 'application/json'
 
     def test_clear_page_loads(self, logged_in_client, clean_db):
-        """API logs clear page should redirect."""
-        resp = logged_in_client.get('/__admin/api-logs/clear?confirm=true', follow_redirects=True)
+        """GET renders a confirmation page; only POST clears (S14)."""
+        resp = logged_in_client.get('/__admin/api-logs/clear')
         assert resp.status_code == 200
+        assert 'Clear all API logs' in resp.get_data(as_text=True)

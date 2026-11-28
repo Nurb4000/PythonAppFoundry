@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from app import db
+
 
 class TestIncomingEmailHtml:
     """S11: untrusted email HTML must not execute in the admin origin."""
@@ -541,3 +543,219 @@ class TestAsyncConcurrencyCap:
 
         assert first is not None
         assert db.session.query(ScriptExecution).count() == 1
+
+
+class TestCsrfAndStateChanges:
+    """S12/S13/S14/S17/S18: no cookie-authenticated state change without CSRF."""
+
+    TOKEN = 'phase1-csrf-token'
+
+    @classmethod
+    def _allow(cls, client):
+        with client.session_transaction() as sess:
+            sess['csrf_token'] = cls.TOKEN
+        return {'csrf_token': cls.TOKEN}
+
+    def test_chat_post_requires_csrf(self, logged_in_client, app_context,
+                                     admin_user, monkeypatch):
+        from app.models import ChatSession
+        from app.routes import chat as chat_routes
+
+        monkeypatch.setattr(
+            chat_routes, 'chat_completion',
+            lambda history: {'reply': 'ok', 'xml': None},
+        )
+        chat_session = ChatSession(user_id=admin_user.id, title='csrf-test')
+        db.session.add(chat_session)
+        db.session.commit()
+
+        resp = logged_in_client.post(
+            f'/__admin/chat/{chat_session.id}/send', data={'message': 'hello'}
+        )
+        assert resp.status_code == 403
+
+        data = self._allow(logged_in_client)
+        data['message'] = 'hello'
+        resp = logged_in_client.post(
+            f'/__admin/chat/{chat_session.id}/send', data=data
+        )
+        assert resp.status_code in (200, 302)
+
+    def test_chat_new_session_is_post_only(self, logged_in_client, app_context):
+        from app.models import ChatSession
+
+        # GET no longer reaches the state-changing view (the dynamic catch-all
+        # returns 404 rather than 405).
+        before = db.session.query(ChatSession).count()
+        assert logged_in_client.get('/__admin/chat/new').status_code in (404, 405)
+        assert db.session.query(ChatSession).count() == before
+
+        data = self._allow(logged_in_client)
+        resp = logged_in_client.post('/__admin/chat/new', data=data)
+        assert resp.status_code == 302
+
+    def test_refine_requires_developer_and_post(self, app, client):
+        import bcrypt
+        from app.models import Module, User
+
+        # No outer app_context fixture here: each request must get its own
+        # app context so Flask-Login never reuses a cached principal (S18).
+        with app.app_context():
+            module = Module(name='Refine module', slug='phase1-refine-module',
+                            version='1.0.0', author='Test')
+            db.session.add(module)
+            db.session.commit()
+            admin = User(
+                username='phase1-refine-admin',
+                password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+                role='admin', is_active=True, is_approved=True,
+            )
+            viewer = User(
+                username='phase1-refine-viewer',
+                password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+                role='viewer', is_active=True, is_approved=True,
+            )
+            db.session.add_all([admin, viewer])
+            db.session.commit()
+            module_id, admin_id, viewer_id = module.id, admin.id, viewer.id
+
+        url = f'/__admin/chat/refine/{module_id}'
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(admin_id)
+            sess['csrf_token'] = self.TOKEN
+        assert client.get(url).status_code in (404, 405)
+        assert client.post(url, data={}).status_code == 403
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(viewer_id)
+            sess['csrf_token'] = self.TOKEN
+        assert client.post(url, data={'csrf_token': self.TOKEN}).status_code == 403
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(admin_id)
+            sess['csrf_token'] = self.TOKEN
+        assert client.post(url, data={'csrf_token': self.TOKEN}).status_code == 302
+
+    def test_module_delete_get_only_confirms(self, logged_in_client, app_context,
+                                             sample_module):
+        from app.models import Module
+
+        url = f'/__admin/modules/delete/{sample_module.id}'
+        resp = logged_in_client.get(url)
+        assert resp.status_code == 200
+        assert 'Delete Module' in resp.get_data(as_text=True)
+        assert db.session.get(Module, sample_module.id) is not None
+
+        assert logged_in_client.post(url, data={}).status_code == 403
+        resp = logged_in_client.post(url, data=self._allow(logged_in_client))
+        assert resp.status_code == 302
+        assert db.session.get(Module, sample_module.id) is None
+
+    def test_api_log_clear_get_only_confirms(self, logged_in_client, app_context):
+        from app.models import ApiLog
+
+        db.session.query(ApiLog).delete()
+        db.session.add(ApiLog(method='GET', path='/x', status_code=200))
+        db.session.commit()
+        url = '/__admin/api-logs/clear'
+        resp = logged_in_client.get(url)
+        assert resp.status_code == 200
+        assert db.session.query(ApiLog).count() == 1
+
+        assert logged_in_client.post(url, data={}).status_code == 403
+        assert logged_in_client.post(
+            url, data=self._allow(logged_in_client)
+        ).status_code == 302
+        assert db.session.query(ApiLog).count() == 0
+
+    def test_backup_creation_get_only_confirms(self, logged_in_client, monkeypatch):
+        from app.services import backup as backup_service
+
+        created = []
+        monkeypatch.setattr(
+            backup_service, 'create_backup',
+            lambda: (created.append(True) or '/tmp/phase1-backup.db'),
+        )
+        resp = logged_in_client.get('/__admin/backup/')
+        assert resp.status_code == 200
+        assert created == []
+
+        assert logged_in_client.post('/__admin/backup/create', data={}).status_code == 403
+        resp = logged_in_client.post(
+            '/__admin/backup/create', data=self._allow(logged_in_client)
+        )
+        assert resp.status_code == 302
+        assert created == [True]
+
+    def test_api_query_run_requires_csrf_unless_api_key(self, app, client):
+        import bcrypt
+        from app.models import Module, QueryReport, User
+        from app.services.api_key import create_api_key
+
+        with app.app_context():
+            admin = User(
+                username='phase1-api-admin',
+                password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+                role='admin', is_active=True, is_approved=True,
+            )
+            module = Module(name='Query module', slug='phase1-query-module',
+                            version='1.0.0', author='Test')
+            db.session.add_all([admin, module])
+            db.session.commit()
+            q = QueryReport(module_id=module.id, name='csrf-query', sql='SELECT 1')
+            db.session.add(q)
+            db.session.commit()
+            admin_id, qid = admin.id, q.id
+            _key, token = create_api_key('csrf-exempt key', admin_id)
+
+        url = f'/__api/queries/{qid}/run'
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(admin_id)
+        assert client.post(url, data={}).status_code == 403
+
+        with client.session_transaction() as sess:
+            sess['csrf_token'] = self.TOKEN
+        assert client.post(url, data={'csrf_token': self.TOKEN}).status_code == 200
+
+        # API keys are a non-cookie credential: no session means no CSRF token.
+        api_client = app.test_client()
+        resp = api_client.post(
+            url, data={'sql': 'SELECT 2'}, headers={'X-API-Key': token}
+        )
+        assert resp.status_code == 200
+
+    def test_bpmn_posts_require_csrf(self, logged_in_client, monkeypatch):
+        from app.routes import bpmn as bpmn_routes
+
+        monkeypatch.setattr(bpmn_routes, '_call_llm', lambda messages: '<module/>')
+        payload = {'bpmn_xml': '<definitions/>', 'description': 'test'}
+        assert logged_in_client.post('/__admin/bpmn/convert', json=payload).status_code == 403
+
+        self._allow(logged_in_client)
+        resp = logged_in_client.post(
+            '/__admin/bpmn/convert', json=payload,
+            headers={'X-CSRF-Token': self.TOKEN},
+        )
+        assert resp.status_code == 200
+
+    def test_oauth_secret_change_requires_csrf_and_password(self, logged_in_client,
+                                                            app_context, admin_user):
+        from app.models import OAuthProvider
+
+        db.session.add(OAuthProvider(provider_id='phase1-test', display_name='Test'))
+        db.session.commit()
+        url = '/__admin/oauth/phase1-test/configure'
+
+        assert logged_in_client.post(
+            url, data={'client_secret': 'new-secret'}
+        ).status_code == 403
+
+        data = self._allow(logged_in_client)
+        data.update({'client_id': 'id', 'client_secret': 'new-secret'})
+        resp = logged_in_client.post(url, data=data)
+        assert resp.status_code == 302  # re-auth required, secret unchanged
+
+        data['current_password'] = 'admin123'
+        assert logged_in_client.post(url, data=data).status_code == 302
+        provider = db.session.query(OAuthProvider).filter_by(provider_id='phase1-test').one()
+        assert provider.client_secret == 'new-secret'
