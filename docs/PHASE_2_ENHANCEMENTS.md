@@ -16,7 +16,7 @@ security-relevant (notably F3 group restrictions).
 |---|---|---|---|
 | F3 | Bundle schema v2: preserve group restrictions, flags, BPMN, and version fidelity | Done | `feat: preserve module fidelity across bundle and version round-trips` |
 | F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Done | `feat: add verified backups with restore preflight and retention` |
-| F5 | Audit policy matrix and missing audit events | Pending | — |
+| F5 | Audit policy matrix and missing audit events | Done | `feat: broaden audit coverage with secret-safe event details` |
 | F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
 | F7 | Wire structured logging or remove the claim | Done | `feat: wire opt-in structured logging` |
 | F8 | Webhook idempotency and email outbox | Pending | — |
@@ -50,6 +50,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after F4) | 296 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F4) | no issues |
 | 2026-11-28 | `python -m flake8 app/services/backup.py app/routes/admin_backup.py app/services/scheduler.py app/config.py tests/test_backup.py --select=F821,F841` | no issues |
+| 2026-11-28 | `python -m pytest tests/test_audit_coverage.py -q` (after F5) | 9 passed |
+| 2026-11-28 | `python -m pytest -q` (after F5) | 305 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F5) | no issues |
 
 ## Operational notes
 
@@ -82,3 +85,8 @@ _Updated after each commit with commands and results._
   controls pruning. `BACKUP_AUTO_INTERVAL_MINUTES` (default `0`, disabled)
   enables scheduled snapshots via the scheduler's `_backup_maintenance` job;
   retention runs hourly regardless.
+- The audit policy matrix now covers auth lifecycle, API-key use, role/scope
+  denials, API export/import/upload/query runs, webhook auth outcomes, and
+  backup lifecycle. `log_event()` appends redacted request context, and settings
+  diffs record changed keys with secret values masked. Payload bodies, SQL
+  text, tokens, and passwords are never written to the audit log.

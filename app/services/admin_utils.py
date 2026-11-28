@@ -17,7 +17,14 @@ import csv, io
 
 from app import db
 from app.models import Module, Setting
+from app.services.audit import log_permission_denied
 from app.services.exporters import EXPORT_FORMATS
+
+
+def _deny(reason):
+    """Audit and reject an unauthorized admin request (Phase 2, F5)."""
+    log_permission_denied(reason)
+    abort(403)
 
 
 def admin_required(f):
@@ -27,7 +34,7 @@ def admin_required(f):
     @login_required
     def wrapper(*a, **kw):
         if current_user.role != 'admin':
-            abort(403)
+            _deny('admin_role')
         return f(*a, **kw)
     return wrapper
 
@@ -40,13 +47,13 @@ def admin_csrf_required(f):
     @login_required
     def wrapper(*a, **kw):
         if current_user.role != 'admin':
-            abort(403)
+            _deny('admin_role')
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             token = (request.form.get('csrf_token', '') or
                      request.headers.get('X-CSRF-Token', '') or
                      (request.get_json(silent=True) or {}).get('csrf_token', ''))
             if not validate_csrf_token(token):
-                abort(403)
+                _deny('csrf')
         return f(*a, **kw)
     return wrapper
 
@@ -58,7 +65,7 @@ def developer_or_admin_required(f):
     @login_required
     def wrapper(*a, **kw):
         if current_user.role not in ('admin', 'developer'):
-            abort(403)
+            _deny('developer_role')
         return f(*a, **kw)
     return wrapper
 
@@ -71,13 +78,13 @@ def dev_or_admin_csrf_required(f):
     @login_required
     def wrapper(*a, **kw):
         if current_user.role not in ('admin', 'developer'):
-            abort(403)
+            _deny('developer_role')
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             token = (request.form.get('csrf_token', '') or
                      request.headers.get('X-CSRF-Token', '') or
                      (request.get_json(silent=True) or {}).get('csrf_token', ''))
             if not validate_csrf_token(token):
-                abort(403)
+                _deny('csrf')
         return f(*a, **kw)
     return wrapper
 

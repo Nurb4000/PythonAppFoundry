@@ -6,6 +6,7 @@ from flask_login import current_user
 
 from app import db
 from app.models import Module, User, Route, Script, Form, ScheduledTask, Trigger
+from app.services.audit import log_event, log_permission_denied
 from app.services.bundle import export_module, import_module
 from app.services.csrf import csrf_protect
 from app.services.sql_builder import validate_read_only
@@ -43,6 +44,12 @@ def _authenticated_user():
     # Cache the principal so downstream decorators/views do not re-run API-key
     # validation (which would consume rate-limit budget twice).
     g.api_principal = user
+    if not getattr(g, '_api_key_audited', False):
+        g._api_key_audited = True
+        log_event(
+            'api_key_used', 'api_key', entity_id=key.id,
+            details=f'module_scope={key.module_id}',
+        )
     return user
 
 
@@ -63,6 +70,7 @@ def admin_required(f):
         if user is None:
             return jsonify({'error': 'Authentication required'}), 401
         if user.role != 'admin':
+            log_permission_denied('admin_role')
             return jsonify({'error': 'Admin required'}), 403
         return f(*a, **kw)
     return wrapper
@@ -76,8 +84,10 @@ def api_export(slug):
         return jsonify({'error': 'Module not found'}), 404
     api_key = getattr(g, 'api_key', None)
     if api_key is not None and api_key.module_id and api_key.module_id != module.id:
+        log_permission_denied('api_key_module_scope', endpoint='api.api_export')
         return jsonify({'error': 'API key is not scoped to this module'}), 403
     xml_str = export_module(module)
+    log_event('export', 'module', entity_id=module.id, entity_name=module.slug)
     from flask import Response
     return Response(
         xml_str,
@@ -97,12 +107,20 @@ def api_import():
         return jsonify({'error': 'Empty filename'}), 400
     try:
         module = import_module(xml_file.read().decode('utf-8'))
+        log_event(
+            'import', 'module', entity_id=module.id,
+            entity_name=module.slug, details=f'filename={xml_file.filename}',
+        )
         return jsonify({
             'message': f'Module "{module.name}" imported',
             'slug': module.slug,
         })
     except Exception:
         logger.exception('Module import via API failed')
+        log_event(
+            'import_rejected', 'module',
+            details=f'filename={xml_file.filename}',
+        )
         return jsonify({'error': 'Module import failed'}), 400
 
 
@@ -142,6 +160,11 @@ def api_upload_file():
     try:
         from app.services.file_upload import upload_file
         upload = upload_file(file_obj)
+        log_event(
+            'upload', 'upload', entity_id=upload.id,
+            entity_name=upload.original_name,
+            details=f'size={upload.size}; mime={upload.mime_type}',
+        )
         return jsonify({
             'id': upload.id,
             'filename': upload.filename,
@@ -153,6 +176,7 @@ def api_upload_file():
         })
     except Exception:
         logger.exception('File upload via API failed')
+        log_event('upload_rejected', 'upload', details=f'filename={file_obj.filename}')
         return jsonify({'error': 'Upload failed'}), 400
 
 
@@ -201,6 +225,7 @@ def api_run_query(id):
     try:
         sql = validate_read_only(request.form.get('sql', q.sql))
     except ValueError as e:
+        log_event('query_run_rejected', 'query_report', entity_id=id)
         # Validation messages are authored by us and safe to show to the caller.
         return jsonify({'error': str(e)}), 400
     try:
@@ -238,6 +263,10 @@ def api_run_query(id):
         from datetime import datetime, timezone
         q.last_run = datetime.now(timezone.utc)
         db.session.commit()
+        log_event(
+            'query_run', 'query_report', entity_id=id, entity_name=q.name,
+            details=f'rows={len(rows)}; duration_ms={duration}',
+        )
         return jsonify({
             'columns': columns, 'rows': rows,
             'chart_labels': chart_labels, 'chart_datasets': chart_datasets,
@@ -248,6 +277,10 @@ def api_run_query(id):
         db.session.rollback()
         logger.exception('Query report %s failed', id)
         duration = int((_t.time() - t0) * 1000)
+        log_event(
+            'query_run_failed', 'query_report', entity_id=id,
+            details=f'duration_ms={duration}',
+        )
         return jsonify({'error': 'Query execution failed', 'duration_ms': duration}), 400
 
 
@@ -273,6 +306,8 @@ def api_webhook(slug):
     client_ip = request.remote_addr or 'unknown'
     limited, rate_msg = _webhook_limiter.is_rate_limited(f'webhook:{slug}:{client_ip}')
     if limited:
+        log_event('webhook_rejected', 'webhook', entity_name=slug,
+                  details='reason=rate_limited')
         return jsonify({'error': rate_msg}), 429
 
     # Extract payload from request
@@ -299,6 +334,8 @@ def api_webhook(slug):
     )
     if not authenticated and not current_app.config.get(
             'WEBHOOK_ALLOW_UNAUTHENTICATED', False):
+        log_event('webhook_rejected', 'webhook', entity_name=slug,
+                  details='reason=authentication_required')
         return jsonify({'error': 'Webhook authentication required'}), 401
 
     # Check for async mode
@@ -312,7 +349,13 @@ def api_webhook(slug):
                 raw_body=raw_body, provided_signature=provided_signature,
             )
         except AsyncCapacityExceeded as exc:
+            log_event('webhook_rejected', 'webhook', entity_name=slug,
+                      details='reason=async_capacity')
             return jsonify({'error': str(exc)}), 503
+        log_event(
+            'webhook_received', 'webhook', entity_name=slug,
+            details=f'mode=async; authenticated={authenticated}',
+        )
         return jsonify({
             'status': 'queued',
             'webhook': slug,
@@ -323,6 +366,10 @@ def api_webhook(slug):
         fire_webhook(
             slug, payload, provided_token=provided_token,
             raw_body=raw_body, provided_signature=provided_signature,
+        )
+        log_event(
+            'webhook_received', 'webhook', entity_name=slug,
+            details=f'mode=sync; authenticated={authenticated}',
         )
         return jsonify({'status': 'ok', 'webhook': slug})
 
@@ -360,6 +407,7 @@ def api_execution_status(execution_id):
     if execution is None:
         return jsonify({'error': 'Execution not found'}), 404
     if not _may_view_execution(execution):
+        log_permission_denied('execution_scope', endpoint='api.api_execution_status')
         return jsonify({'error': 'Execution access denied'}), 403
 
     status = get_status(execution_id)

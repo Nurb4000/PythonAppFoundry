@@ -3,7 +3,7 @@ from app.services.csrf import csrf_protect
 from app.services.admin_utils import admin_required, render_admin
 from app import db
 from app.models import Setting
-from app.services.audit import log_audit
+from app.services.audit import log_audit, redact_mapping
 
 settings_bp = Blueprint('settings', __name__)
 
@@ -64,8 +64,13 @@ def edit_settings():
         Setting.set('imap_mark_seen', 'true' if 'imap_mark_seen' in request.form else 'false')
         Setting.set('imap_retention_days', request.form.get('imap_retention_days', '0'))
         _new = {k: Setting.get(k, '') for k in _setting_keys}
+        _safe_old = redact_mapping(_old)
+        _safe_new = redact_mapping(_new)
         _changed = [k for k in _setting_keys if str(_old.get(k, '')) != str(_new.get(k, ''))]
-        log_audit('update', 'settings', details=', '.join(_changed) if _changed else 'no changes')
+        diff = '; '.join(
+            f'{k}: {_safe_old[k]!r} -> {_safe_new[k]!r}' for k in _changed
+        )
+        log_audit('update', 'settings', details=diff or 'no changes')
         flash('Settings saved')
         return redirect(url_for('admin.settings.edit_settings'))
     disabled = Setting.get('registration_disabled', 'false') == 'true'
