@@ -174,6 +174,10 @@ def create_app(config_class=None):
     if config_class:
         app.config.from_object(config_class)
 
+    if app.config.get('STRUCTURED_LOGGING'):
+        from app.services.structured_logging import setup_structured_logging
+        setup_structured_logging(app)
+
     # Initialize centralized AppState for multi-process support
     from app.services.app_state import init_state
     init_state(app)

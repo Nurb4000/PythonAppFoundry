@@ -18,10 +18,11 @@ security-relevant (notably F3 group restrictions).
 | F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Pending | — |
 | F5 | Audit policy matrix and missing audit events | Pending | — |
 | F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
-| F7 | Wire structured logging or remove the claim | Pending | — |
+| F7 | Wire structured logging or remove the claim | Done | `feat: wire opt-in structured logging` |
 | F8 | Webhook idempotency and email outbox | Pending | — |
 | F10 | General per-IP/per-key rate limits | Pending | — |
-| F11–F14 | Audit layout, URL smoke test, nav, file-based templates | Pending | — |
+| F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
+| F12/F13 | URL smoke test and unified nav | Pending | — |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Pending | — |
 | F2 | Multi-tenancy decision (honest relabel or isolation) | Pending | — |
 | P3 | i18n framework and systematic a11y | Pending | — |
@@ -39,6 +40,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_openapi.py -q` (after F6) | 5 passed |
 | 2026-11-28 | `python -m pytest -q` (after F6) | 282 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F6) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_structured_logging.py -q` (after F7) | 4 passed |
+| 2026-11-28 | `python -m pytest -q` (after F7) | 286 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F7) | no issues |
 
 ## Operational notes
 
@@ -54,3 +58,7 @@ _Updated after each commit with commands and results._
   and developer routes require a session, and webhooks document their
   per-trigger token/HMAC credential. The empty `admin_openapi` blueprint was
   removed, so `/__admin/__api` no longer appears as a phantom prefix.
+- Set `STRUCTURED_LOGGING=true` to emit JSON logs to stdout and
+  `<instance>/logs/platform.log`. It is off by default so local/test output
+  stays readable. `log_execution()` and `log_webhook()` add structured context
+  without overwriting reserved `LogRecord` fields.

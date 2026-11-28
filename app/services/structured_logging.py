@@ -7,6 +7,7 @@ import json
 import logging
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 class StructuredFormatter(logging.Formatter):
@@ -47,16 +48,15 @@ def setup_structured_logging(app=None, level=logging.INFO):
     handler.setFormatter(StructuredFormatter())
     logger.addHandler(handler)
     
-    # Add file handler if app is provided
-    if app:
-        log_dir = app.instance_path / 'logs' if hasattr(app.instance_path, '__truediv__') else None
-        if log_dir:
-            log_dir.mkdir(parents=True, exist_ok=True)
-            log_file = log_dir / 'platform.log'
-            file_handler = logging.FileHandler(log_file)
-            file_handler.setFormatter(StructuredFormatter())
-            logger.addHandler(file_handler)
-    
+    # Add a file handler when an app (or any object with instance_path) is
+    # supplied. Flask exposes instance_path as a string, so normalize it.
+    if app is not None and getattr(app, 'instance_path', None):
+        log_dir = Path(app.instance_path) / 'logs'
+        log_dir.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.FileHandler(log_dir / 'platform.log')
+        file_handler.setFormatter(StructuredFormatter())
+        logger.addHandler(file_handler)
+
     return logger
 
 
@@ -64,8 +64,8 @@ def log_execution(script_name, module_id, duration_ms, status, error=None, user_
     """Log a script execution with structured data."""
     logger = logging.getLogger('platform.execution')
     extra = {
-        'module': 'execution',
         'extra_data': {
+            'kind': 'execution',
             'script': script_name,
             'module_id': module_id,
             'duration_ms': duration_ms,
@@ -84,8 +84,8 @@ def log_webhook(webhook_slug, payload_size, status, duration_ms):
     """Log a webhook invocation with structured data."""
     logger = logging.getLogger('platform.webhook')
     extra = {
-        'module': 'webhook',
         'extra_data': {
+            'kind': 'webhook',
             'webhook': webhook_slug,
             'payload_size': payload_size,
             'status': status,

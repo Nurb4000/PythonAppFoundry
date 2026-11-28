@@ -80,6 +80,12 @@ class Config:
         # Max upload size: 16 MB by default. Set MAX_CONTENT_LENGTH env var to
         # override (bytes).
         self.MAX_CONTENT_LENGTH = int(os.environ.get('MAX_CONTENT_LENGTH', '16777216'))
+        # Opt-in JSON logging. Disabled by default so local/test output stays
+        # human-readable; set STRUCTURED_LOGGING=true in deployments that
+        # ship logs to a JSON-aware collector (Phase 2, F7).
+        self.STRUCTURED_LOGGING = os.environ.get(
+            'STRUCTURED_LOGGING', 'false'
+        ).strip().lower() in ('1', 'true', 'yes')
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))
