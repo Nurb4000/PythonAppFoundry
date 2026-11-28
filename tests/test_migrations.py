@@ -97,7 +97,7 @@ class TestMigrationFramework:
         from flask_migrate import Migrate, upgrade
         from sqlalchemy import inspect as sa_inspect
         from app import db as _db
-        import app.models  # noqa: F401  (register metadata)
+        import app.models as _models  # noqa: F401  (register metadata)
 
         app = Flask(__name__)
         app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{tmp_path / "fresh.db"}'
@@ -123,7 +123,7 @@ class TestMigrationFramework:
         from flask import Flask
         from sqlalchemy import text
         from app import create_app, db as _db
-        import app.models  # noqa: F401
+        import app.models as _models  # noqa: F401
 
         db_file = tmp_path / 'legacy.db'
         bare = Flask(__name__)

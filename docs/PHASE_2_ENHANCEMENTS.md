@@ -23,7 +23,7 @@ security-relevant (notably F3 group restrictions).
 | F10 | General per-IP/per-key rate limits | Pending | — |
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
-| T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Pending | — |
+| T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
 | F2 | Multi-tenancy decision (honest relabel or isolation) | Pending | — |
 | P3 | i18n framework and systematic a11y | Pending | — |
 
@@ -53,6 +53,11 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_audit_coverage.py -q` (after F5) | 9 passed |
 | 2026-11-28 | `python -m pytest -q` (after F5) | 305 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F5) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_ci_config.py -q` (after T4–T7) | 4 passed |
+| 2026-11-28 | `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"` | CI YAML OK |
+| 2026-11-28 | `python -m pytest -q` (after T4–T7) | 309 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after T4–T7) | no issues |
+| 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` | 0 |
 
 ## Operational notes
 
@@ -90,3 +95,10 @@ _Updated after each commit with commands and results._
   backup lifecycle. `log_event()` appends redacted request context, and settings
   diffs record changed keys with secret values masked. Payload bodies, SQL
   text, tokens, and passwords are never written to the audit log.
+- Runtime dependencies are exactly pinned in `requirements.txt`. Test/lint
+  tooling lives in `requirements-dev.txt` and security scanners in
+  `requirements-security.txt`, so production installs stay minimal and
+  reproducible. CI runs a Python 3.11/3.12/3.13 matrix with `pip check`, a 45%
+  coverage floor, blocking correctness lint rules, a Docker build, and
+  report-only Bandit/pip-audit scans. The remaining full-baseline style debt
+  is reported but non-blocking; six F811 shadowing defects were fixed now.

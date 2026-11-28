@@ -311,8 +311,8 @@ def create_app(config_class=None):
         
         # Check database connectivity
         try:
-            from sqlalchemy import text
-            db.session.execute(text('SELECT 1'))
+            from sqlalchemy import text as _text
+            db.session.execute(_text('SELECT 1'))
             checks['components']['database'] = {'status': 'ok'}
         except Exception as e:
             errors.append(f'database: {e}')

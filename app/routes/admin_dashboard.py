@@ -60,7 +60,7 @@ def dashboard():
     # Clean up old execution logs
     retention_days = int(Setting.get('log_retention_days', '0'))
     if retention_days > 0:
-        from datetime import datetime, timezone, timedelta
+        from datetime import datetime, timezone
         cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
         deleted = db.session.query(ExecutionLog).filter(ExecutionLog.created_at < cutoff).delete()
         if deleted:

@@ -101,7 +101,6 @@ def status():
 
     Returns JSON list of enabled providers for the login page.
     """
-    from flask import jsonify
     providers = OAuthProvider.query.filter_by(enabled=True).all()
     return jsonify([{
         'provider_id': p.provider_id,

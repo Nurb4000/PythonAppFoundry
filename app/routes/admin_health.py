@@ -79,7 +79,6 @@ def health_page():
     # Credential store
     cred_status = {'status': 'ok'}
     try:
-        from app.services.credential_store import _get_key_path
         key_path = _get_key_path(current_app)
         if os.path.exists(key_path):
             cred_status['status'] = 'ok'
