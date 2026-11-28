@@ -10,6 +10,8 @@ import smtplib
 from email.mime.text import MIMEText
 from io import StringIO
 
+from markupsafe import escape
+
 from sqlalchemy import event as _sql_event
 
 logger = logging.getLogger(__name__)
@@ -536,18 +538,28 @@ def _inject_form_helpers(globals_dict, form):
     globals_dict['form_fields'] = fields
 
     def render_form(action='', method='POST', submit_label='Submit', fields=None, **kwargs):
+        """Render a form from schema data, escaping every untrusted value.
+
+        Field names, labels, placeholders, options and submitted values may all
+        come from imported bundles or request data, so they are escaped before
+        interpolation and field/method types are restricted to safe literals
+        (Phase 1, S9).
+        """
         if fields is None:
             fields = globals_dict.get('form_fields', [])
+        e = lambda value: str(escape('' if value is None else value))
         has_file = any(f.get('type') == 'file' for f in fields)
         enctype = ' enctype="multipart/form-data"' if has_file else ''
-        html = ['<form action="%s" method="%s"%s>' % (action, method, enctype)]
+        method = method.upper() if method.upper() in ('GET', 'POST') else 'POST'
+        html = ['<form action="%s" method="%s"%s>' % (e(action), method, enctype)]
+        input_types = {'text', 'email', 'number', 'password', 'date', 'search', 'url'}
         for f in fields:
-            fname = f.get('name', '')
-            flabel = f.get('label', fname)
+            fname = e(f.get('name', ''))
+            flabel = e(f.get('label', f.get('name', '')))
             ftype = f.get('type', 'text')
             required = 'required' if f.get('required', False) else ''
-            placeholder = f.get('placeholder', '')
-            value = request.form.get(fname, '')
+            placeholder = e(f.get('placeholder', ''))
+            value = e(request.form.get(f.get('name', ''), ''))
 
             html.append('<div style="margin-bottom:12px;">')
             html.append('<label for="%s" style="display:block;font-weight:600;margin-bottom:4px;">%s</label>' % (fname, flabel))
@@ -557,10 +569,11 @@ def _inject_form_helpers(globals_dict, form):
             elif ftype == 'select':
                 opts = f.get('options', '')
                 html.append('<select id="%s" name="%s" %s style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;">' % (fname, fname, required))
-                for opt in opts.split(','):
+                for opt in str(opts).split(','):
                     opt = opt.strip()
-                    sel = ' selected' if opt == value else ''
-                    html.append('<option value="%s"%s>%s</option>' % (opt, sel, opt))
+                    escaped_opt = e(opt)
+                    sel = ' selected' if opt == request.form.get(f.get('name', ''), '') else ''
+                    html.append('<option value="%s"%s>%s</option>' % (escaped_opt, sel, escaped_opt))
                 html.append('</select>')
             elif ftype == 'checkbox':
                 checked = ' checked' if value else ''
@@ -568,11 +581,12 @@ def _inject_form_helpers(globals_dict, form):
             elif ftype == 'file':
                 html.append('<input type="file" id="%s" name="%s" %s style="width:100%%;padding:6px;border:1px solid #ccc;border-radius:4px;">' % (fname, fname, required))
             else:
-                html.append('<input type="%s" id="%s" name="%s" value="%s" %s placeholder="%s" style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;">' % (ftype, fname, fname, value, required, placeholder))
+                safe_type = ftype if ftype in input_types else 'text'
+                html.append('<input type="%s" id="%s" name="%s" value="%s" %s placeholder="%s" style="width:100%%;padding:8px;border:1px solid #ccc;border-radius:4px;">' % (safe_type, fname, fname, value, required, placeholder))
 
             html.append('</div>')
 
-        html.append('<button type="submit" style="padding:10px 24px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;">%s</button>' % submit_label)
+        html.append('<button type="submit" style="padding:10px 24px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;">%s</button>' % e(submit_label))
         html.append('</form>')
         return '\n'.join(html)
 
@@ -593,6 +607,14 @@ def render_chart(chart_type, labels, datasets, title='', canvas_id=None):
             }
         }
     }
+    # Escape the JSON for an inline <script> context: a label containing
+    # </script> must not be able to break out (Phase 1, S9).
+    config = (json.dumps(data)
+              .replace('<', '\\u003c').replace('>', '\\u003e')
+              .replace('&', '\\u0026')
+              .replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
+    html_cid = str(escape(cid))
+    js_cid = json.dumps(cid).replace('<', '\\u003c').replace('>', '\\u003e')
     html = '''<div style="max-width:600px;margin:1rem 0;">
   <canvas id="%s"></canvas>
 </div>
@@ -601,11 +623,11 @@ def render_chart(chart_type, labels, datasets, title='', canvas_id=None):
   if (typeof Chart === "undefined") {
     var s = document.createElement("script");
     s.src = "/static/chart.umd.min.js";
-    s.onload = function() { new Chart(document.getElementById("%s"), %s); };
+    s.onload = function() { new Chart(document.getElementById(%s), %s); };
     document.head.appendChild(s);
   } else {
-    new Chart(document.getElementById("%s"), %s);
+    new Chart(document.getElementById(%s), %s);
   }
 })();
-</script>''' % (cid, cid, json.dumps(data), cid, json.dumps(data))
+</script>''' % (html_cid, js_cid, config, js_cid, config)
     return html
