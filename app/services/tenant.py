@@ -1,7 +1,12 @@
-"""Multi-tenant support with app-state-backed tenant store.
+"""Tenant *routing context* scaffold — not data isolation (Phase 2, F2).
 
-Tenants are stored in :class:`~app.services.app_state.AppState` so each
-Gunicorn worker maintains its own isolated copy.
+This module selects a display label from a subdomain or path prefix. It does
+not create tenant records in the database, does not add ``tenant_id`` columns,
+does not scope any query, and does not isolate users, credentials, storage, or
+scripts. Do not use it as a security boundary or claim multi-tenant isolation.
+
+See ``docs/TENANCY_SCOPE.md`` for the exact scope and what true isolation would
+require.
 """
 import logging
 from functools import wraps
@@ -11,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class Tenant:
-    """Represents a tenant in the multi-tenant system."""
+    """An in-memory routing label. It does not own or isolate any data."""
 
     def __init__(self, id, name, slug, config=None):
         self.id = id
@@ -34,7 +39,7 @@ def _get_state():
 
 
 def init_tenants(app):
-    """Initialize tenant support, storing tenants in AppState."""
+    """Initialize the in-memory routing labels. No database state is created."""
     from app.services.app_state import get_state
     state = get_state(app)
 
@@ -65,8 +70,12 @@ def set_current_tenant(tenant):
     g._current_tenant = tenant
 
 
-def tenant_required(f):
-    """Decorator to enforce tenant isolation on routes."""
+def tenant_route_required(f):
+    """Require that a routing tenant has been selected (NOT data isolation).
+
+    The historical ``tenant_required`` name remains as an alias for callers,
+    but this decorator never scopes queries or authorizations.
+    """
     @wraps(f)
     def wrapper(*args, **kwargs):
         tenant = get_current_tenant()
@@ -75,6 +84,10 @@ def tenant_required(f):
             abort(404)
         return f(*args, **kwargs)
     return wrapper
+
+
+# Backwards-compatible alias. It enforces routing context presence only.
+tenant_required = tenant_route_required
 
 
 def get_tenant_by_subdomain(subdomain):

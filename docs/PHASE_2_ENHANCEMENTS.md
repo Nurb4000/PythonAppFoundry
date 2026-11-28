@@ -24,7 +24,7 @@ security-relevant (notably F3 group restrictions).
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Done | `feat: pin dependencies and add CI quality gates` |
-| F2 | Multi-tenancy decision (honest relabel or isolation) | Pending | — |
+| F2 | Multi-tenancy decision (honest relabel: routing scaffold only) | Done | `docs: state tenancy scope honestly and add routing tests` |
 | P3 | i18n framework and systematic a11y | Pending | — |
 
 ## Verification log
@@ -66,6 +66,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after F8) | 332 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F8) | no issues |
 | 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` (after F8) | 0 |
+| 2026-11-28 | `python -m pytest tests/test_tenant_routing.py -q` (after F2) | 3 passed |
+| 2026-11-28 | `python -m pytest -q` (after F2) | 335 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F2) | no issues |
 
 ## Operational notes
 
@@ -135,3 +138,10 @@ _Updated after each commit with commands and results._
   context instead of empty globals; claims are atomic and stale `retrying`
   claims are reclaimed after `DLQ_RETRY_CLAIM_TIMEOUT_SECONDS` (default 300),
   with `DLQ_MAX_RETRIES` (default 5) preventing endless retries.
+- F2 chose honest relabeling over an XL isolation redesign. `tenant.py` is now
+  documented as a routing-label scaffold: subdomain/path selection sets a
+  display context, but there are no `tenant_id` columns, scoped queries, or
+  per-tenant auth/storage. README claims and the tenant decorator docstring
+  were corrected, and `docs/TENANCY_SCOPE.md` records the decision and the work
+  true isolation would require. Do not deploy multiple untrusted organizations
+  against one installation expecting separation.

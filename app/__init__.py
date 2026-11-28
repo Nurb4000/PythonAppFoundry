@@ -210,12 +210,16 @@ def create_app(config_class=None):
     app.register_blueprint(chat_bp)
     app.register_blueprint(bpmn_bp)
 
-    from app.services.tenant import init_tenants, get_current_tenant
+    from app.services.tenant import init_tenants
     init_tenants(app)
 
     @app.before_request
     def select_tenant():
-        """Select tenant based on subdomain or path prefix."""
+        """Select a routing label only; this is not data isolation (F2).
+
+        Modules, users, credentials, and dynamic tables are global to the
+        application regardless of the selected tenant.
+        """
         from app.services.tenant import set_current_tenant, get_tenant_by_subdomain, get_tenant_by_path_prefix
         host = request.host.split(':')[0]  # Remove port
         subdomain = host.split('.')[0] if '.' in host else ''

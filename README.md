@@ -53,7 +53,7 @@ For the most part the database is fed by XML imports. The original plan was to c
 - **Script Execution History** — View recent executions per module at `/__admin/modules/<id>/executions`.
 - **Test Script Button** — Inline script testing with AJAX-powered modal output at the script editor.
 - **XML Import Preview** — Preview what will be imported before committing (counts of scripts, routes, forms, tasks, triggers).
-- **Multi-Tenant Support** — Basic tenant isolation via subdomain or path prefix (extensible).
+- **Tenant Routing Scaffold (no data isolation)** — Subdomain/path prefix select a display context only. All modules, users, credentials, and data remain global; see `docs/TENANCY_SCOPE.md`.
 - **OpenAPI/Swagger Spec** — Auto-generated OpenAPI 3.0 spec at `/__api/openapi.json` with Swagger UI at `/__api/swagger`.
 - **Module Marketplace** — Share and discover modules via `/__admin/marketplace`. Publish modules with `publish_module()`.
 - **Structured Logging** — JSON-formatted logs with context (module_id, script_id, user_id) via `setup_structured_logging()`.
@@ -203,7 +203,7 @@ run.py → create_app() (Flask factory)
   ├── app/services/marketplace.py    — Module marketplace (publish/discover)
   ├── app/services/openapi.py        — OpenAPI 3.0 spec generation
   ├── app/services/structured_logging.py — JSON-formatted structured logging
-  └── app/services/tenant.py         — Multi-tenant isolation support
+  └── app/services/tenant.py         — Tenant routing labels (no data isolation)
 
 See `ADMIN_AND_DEVELOPER_GUIDE.md#docker-deployment` for full Docker instructions.
 
@@ -217,7 +217,7 @@ See `ADMIN_AND_DEVELOPER_GUIDE.md#docker-deployment` for full Docker instruction
 - **Hardened script sandbox** — Scripts cannot import dangerous modules (`os`, `subprocess`, `sys`, `socket`, etc.). A custom `__import__` function blocks access at runtime.
 - **Webhook reliability** — Webhooks retry up to 3 times with exponential backoff. Failed executions go to a dead letter queue for later review.
 - **Rate limiting** — Auth endpoints and webhooks are rate limited to prevent abuse.
-- **Multi-tenant aware** — Basic tenant isolation via subdomain or path prefix, extensible via the tenant service.
+- **Tenant routing, not tenancy** — A subdomain or path prefix selects a routing label only. There are no `tenant_id` columns, no scoped queries, and no per-tenant auth/storage isolation (`docs/TENANCY_SCOPE.md`).
 - **Structured logging** — JSON-formatted logs with context (module_id, script_id, user_id) for better monitoring.
 
 ## Models
