@@ -594,14 +594,67 @@ class DeadLetterEntry(db.Model):
     error_message = db.Column(db.Text, nullable=False)
     module_id = db.Column(db.Integer, nullable=True)
     script_id = db.Column(db.Integer, nullable=True)
-    status = db.Column(db.String(20), default='failed')  # failed | retrying | succeeded
+    status = db.Column(db.String(20), default='failed')  # failed | retrying | succeeded | exhausted
     retry_count = db.Column(db.Integer, default=0)
+    # Original webhook payload / trigger context, so replay is faithful (F8).
+    payload_json = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))
 
     def __repr__(self):
         return f'<DeadLetterEntry {self.trigger_name} {self.event_type}>'
+
+
+class WebhookDelivery(db.Model):
+    """Idempotency ledger for inbound webhook deliveries (Phase 2, F8).
+
+    A sender-supplied key is unique per webhook slug. A repeated key replays
+    the original response instead of firing the trigger a second time.
+    """
+    __tablename__ = 'webhook_deliveries'
+    __table_args__ = (
+        db.UniqueConstraint(
+            'webhook_slug', 'idempotency_key', name='uq_webhook_delivery_key'
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    webhook_slug = db.Column(db.String(200), nullable=False, index=True)
+    idempotency_key = db.Column(db.String(200), nullable=False)
+    status = db.Column(db.String(20), default='processing')  # processing | completed
+    response_status = db.Column(db.Integer, nullable=True)
+    response_body = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    completed_at = db.Column(db.DateTime, nullable=True)
+
+    def __repr__(self):
+        return f'<WebhookDelivery {self.webhook_slug}:{self.idempotency_key}>'
+
+
+class EmailOutbox(db.Model):
+    """Durable outbound email queue (Phase 2, F8).
+
+    Scripts and scheduled reports enqueue here instead of opening an SMTP
+    connection during the request. A scheduler job delivers with backoff.
+    """
+    __tablename__ = 'email_outbox'
+
+    id = db.Column(db.Integer, primary_key=True)
+    to_address = db.Column(db.String(500), nullable=False)
+    subject = db.Column(db.String(300), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    html = db.Column(db.Boolean, default=False)
+    status = db.Column(db.String(20), default='queued', index=True)
+    # queued | sending | sent | failed | exhausted
+    attempts = db.Column(db.Integer, default=0)
+    last_error = db.Column(db.Text, nullable=True)
+    next_attempt_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    sent_at = db.Column(db.DateTime, nullable=True)
+
+    def __repr__(self):
+        return f'<EmailOutbox {self.to_address!r} {self.status}>'
 
 
 class DynamicTableRegistry(db.Model):

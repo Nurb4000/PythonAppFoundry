@@ -179,6 +179,7 @@ def _check_query_reports():
 
 _SYSTEM_JOBS = (
     '_query_report_check', '_incoming_mail_check', '_backup_maintenance',
+    '_delivery_maintenance',
 )
 
 
@@ -211,6 +212,15 @@ def _ensure_system_jobs(sched):
             id='_backup_maintenance',
             replace_existing=True,
             name='Backup Maintenance',
+        )
+    if '_delivery_maintenance' not in jobs:
+        sched.add_job(
+            func=_delivery_maintenance_wrapper,
+            trigger='interval',
+            minutes=1,
+            id='_delivery_maintenance',
+            replace_existing=True,
+            name='Delivery Maintenance',
         )
 
 
@@ -369,6 +379,36 @@ def _backup_maintenance_wrapper():
             _backup_maintenance()
         except Exception as exc:
             logger.error(f'Backup maintenance failed: {exc}')
+
+
+def _delivery_maintenance():
+    """Flush the email outbox and prune the webhook ledger (Phase 2, F8)."""
+    from app.services.delivery import flush_email_outbox, purge_webhook_deliveries
+
+    state = _get_state()
+    now = datetime.now(timezone.utc)
+    sent, failed = flush_email_outbox()
+    if sent or failed:
+        logger.info('Email outbox flush: sent=%s failed=%s', sent, failed)
+
+    last_purge = state.last_run_guard.get('_webhook_delivery_purge')
+    if not last_purge or now - last_purge >= timedelta(hours=1):
+        removed = purge_webhook_deliveries()
+        state.last_run_guard['_webhook_delivery_purge'] = now
+        if removed:
+            logger.info('Purged %s old webhook deliveries', removed)
+
+
+def _delivery_maintenance_wrapper():
+    state = _get_state()
+    app = state.scheduler_app
+    if app is None:
+        return
+    with app.app_context():
+        try:
+            _delivery_maintenance()
+        except Exception as exc:
+            logger.error(f'Delivery maintenance failed: {exc}')
 
 
 def refresh_tasks():

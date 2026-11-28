@@ -134,8 +134,9 @@ def test_email():
         flash('Please provide a recipient (To) address.', 'error')
         return redirect(url_for('admin.settings.edit_settings'))
     try:
-        from app.services.script_runner import _send_email
-        _send_email(to=to, subject=subject, body=body, html=True)
+        # A settings test must prove SMTP works now, not merely enqueue it.
+        from app.services.script_runner import _send_smtp_email
+        _send_smtp_email(to=to, subject=subject, body=body, html=True)
         flash(f'Test email sent to {to}')
     except Exception as e:
         flash(f'Test email failed: {e}', 'error')

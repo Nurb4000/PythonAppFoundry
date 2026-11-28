@@ -19,7 +19,7 @@ security-relevant (notably F3 group restrictions).
 | F5 | Audit policy matrix and missing audit events | Done | `feat: broaden audit coverage with secret-safe event details` |
 | F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
 | F7 | Wire structured logging or remove the claim | Done | `feat: wire opt-in structured logging` |
-| F8 | Webhook idempotency and email outbox | Pending | — |
+| F8 | Webhook idempotency, email outbox, and DLQ replay fidelity | Done | `feat: add durable webhook and email delivery guarantees` |
 | F10 | General per-IP/per-key rate limits | Done | `feat: add general rate limits for API and admin surfaces` |
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
 | F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
@@ -61,6 +61,11 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_rate_limits.py -q` (after F10) | 9 passed |
 | 2026-11-28 | `python -m pytest -q` (after F10) | 318 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F10) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_delivery_guarantees.py -q` (after F8) | 14 passed |
+| 2026-11-28 | `python -m pytest tests/test_migrations.py -q` (after F8) | 14 passed |
+| 2026-11-28 | `python -m pytest -q` (after F8) | 332 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F8) | no issues |
+| 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` (after F8) | 0 |
 
 ## Operational notes
 
@@ -114,3 +119,19 @@ _Updated after each commit with commands and results._
   `Retry-After` and an audited event. A DB outage fails open for these general
   ceilings only; auth, webhook, and per-key limits remain independently
   enforced. Test fixtures clear the shared rate-limit table between tests.
+- Webhook callers can send `X-Idempotency-Key` (or `?idempotency_key=`) for
+  effectively once-only delivery. A repeated completed key replays the saved
+  response with `Idempotent-Replay: true`; a concurrent in-flight key gets 409;
+  a stale claim is reclaimed after `WEBHOOK_IDEMPOTENCY_TIMEOUT_SECONDS`
+  (default 300). `WEBHOOK_DELIVERY_RETENTION_HOURS` (default 168, `0` disables)
+  controls pruning, and `WEBHOOK_IDEMPOTENCY_ENABLED=false` restores the old
+  always-fire behavior. Only a response fingerprint is audited, never the raw
+  key. Email from scripts now enters a durable `email_outbox` table instead of
+  blocking the request on SMTP; `_delivery_maintenance` flushes due rows every
+  minute with exponential backoff up to `EMAIL_OUTBOX_RETRY_LIMIT` (default 5),
+  then marks them `exhausted`. The SMTP settings test still sends immediately.
+  `EMAIL_OUTBOX_ENABLED=false` restores inline sends. Dead-letter rows now
+  store a bounded JSON payload snapshot, so replay uses the original trigger
+  context instead of empty globals; claims are atomic and stale `retrying`
+  claims are reclaimed after `DLQ_RETRY_CLAIM_TIMEOUT_SECONDS` (default 300),
+  with `DLQ_MAX_RETRIES` (default 5) preventing endless retries.

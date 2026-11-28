@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from functools import wraps
 
@@ -304,6 +305,8 @@ def api_webhook(slug):
     Accepts JSON or form data in the request body.
     Optional auth: include ?token=XXX or Authorization: Bearer XXX header.
     HMAC auth: include X-Webhook-Signature header with HMAC-SHA256 of raw body.
+    Idempotency: include X-Idempotency-Key (or ?idempotency_key=) to replay the
+    original response instead of firing triggers twice.
     Rate limited to 30 calls/minute and 600 calls/hour per webhook slug.
 
     Use ?async=true to run scripts in background threads (returns 202 immediately).
@@ -351,6 +354,41 @@ def api_webhook(slug):
                   details='reason=authentication_required')
         return jsonify({'error': 'Webhook authentication required'}), 401
 
+    # Idempotency: a sender-supplied key makes a delivery effectively once-only
+    # across workers. Replays return the original response without re-firing.
+    delivery = None
+    idempotency_key = (
+        request.headers.get('X-Idempotency-Key')
+        or request.args.get('idempotency_key')
+    )
+    if idempotency_key and current_app.config.get('WEBHOOK_IDEMPOTENCY_ENABLED', True):
+        from app.services.delivery import (
+            claim_webhook_delivery, complete_webhook_delivery,
+        )
+        delivery, replayed = claim_webhook_delivery(slug, idempotency_key)
+        if replayed:
+            key_fingerprint = hashlib.sha256(
+                str(idempotency_key).encode('utf-8')
+            ).hexdigest()[:12]
+            log_event('webhook_replayed', 'webhook', entity_name=slug,
+                      details=f'key_sha256={key_fingerprint}')
+            replay = Response(
+                delivery.response_body or '{}',
+                status=delivery.response_status or 200,
+                mimetype='application/json',
+            )
+            replay.headers['Idempotent-Replay'] = 'true'
+            return replay
+        if delivery is None:
+            log_event('webhook_rejected', 'webhook', entity_name=slug,
+                      details='reason=duplicate_in_flight')
+            return jsonify({'error': 'Duplicate webhook delivery in progress'}), 409
+
+    def _finish(response):
+        if delivery is not None:
+            complete_webhook_delivery(delivery, response)
+        return response
+
     # Check for async mode
     async_mode = request.args.get('async', 'false').lower() in ('true', '1', 'yes')
 
@@ -364,17 +402,20 @@ def api_webhook(slug):
         except AsyncCapacityExceeded as exc:
             log_event('webhook_rejected', 'webhook', entity_name=slug,
                       details='reason=async_capacity')
+            # Leave the ledger claim open so the sender can retry this key.
             return jsonify({'error': str(exc)}), 503
         log_event(
             'webhook_received', 'webhook', entity_name=slug,
             details=f'mode=async; authenticated={authenticated}',
         )
-        return jsonify({
+        response = jsonify({
             'status': 'queued',
             'webhook': slug,
             'execution_ids': execution_ids,
             'status_url': f'/__api/execution/{execution_ids[0]}' if execution_ids else None,
-        }), 202
+        })
+        response.status_code = 202
+        return _finish(response)
     else:
         fire_webhook(
             slug, payload, provided_token=provided_token,
@@ -384,7 +425,7 @@ def api_webhook(slug):
             'webhook_received', 'webhook', entity_name=slug,
             details=f'mode=sync; authenticated={authenticated}',
         )
-        return jsonify({'status': 'ok', 'webhook': slug})
+        return _finish(jsonify({'status': 'ok', 'webhook': slug}))
 
 
 def _may_view_execution(execution):

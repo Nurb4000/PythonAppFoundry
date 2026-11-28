@@ -112,6 +112,29 @@ class Config:
         self.ADMIN_RATE_LIMIT_PER_HOUR = int(
             os.environ.get('ADMIN_RATE_LIMIT_PER_HOUR', '6000')
         )
+        # Delivery guarantees (Phase 2, F8). Webhook callers can send
+        # X-Idempotency-Key to get exactly-once processing semantics; stale
+        # in-flight rows are reclaimed after the timeout. Email is queued
+        # durably and flushed by a scheduler job with exponential backoff.
+        self.WEBHOOK_IDEMPOTENCY_ENABLED = os.environ.get(
+            'WEBHOOK_IDEMPOTENCY_ENABLED', 'true'
+        ).strip().lower() in ('1', 'true', 'yes')
+        self.WEBHOOK_IDEMPOTENCY_TIMEOUT_SECONDS = int(
+            os.environ.get('WEBHOOK_IDEMPOTENCY_TIMEOUT_SECONDS', '300')
+        )
+        self.WEBHOOK_DELIVERY_RETENTION_HOURS = int(
+            os.environ.get('WEBHOOK_DELIVERY_RETENTION_HOURS', '168')
+        )
+        self.EMAIL_OUTBOX_ENABLED = os.environ.get(
+            'EMAIL_OUTBOX_ENABLED', 'true'
+        ).strip().lower() in ('1', 'true', 'yes')
+        self.EMAIL_OUTBOX_RETRY_LIMIT = int(
+            os.environ.get('EMAIL_OUTBOX_RETRY_LIMIT', '5')
+        )
+        self.DLQ_MAX_RETRIES = int(os.environ.get('DLQ_MAX_RETRIES', '5'))
+        self.DLQ_RETRY_CLAIM_TIMEOUT_SECONDS = int(
+            os.environ.get('DLQ_RETRY_CLAIM_TIMEOUT_SECONDS', '300')
+        )
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))

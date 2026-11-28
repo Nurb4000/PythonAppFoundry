@@ -72,6 +72,7 @@ def clean_db(app):
             QueryReport, ExecutionLog, ScriptExecution, ImportJob,
             DeadLetterEntry, DynamicTableRegistry, Credential,
             IncomingEmail, AuditLog, ModuleVersion, ModuleDependency,
+            WebhookDelivery, EmailOutbox,
         )
         _db.session.query(ImportJob).delete()
         _db.session.query(ScriptExecution).delete()
@@ -81,6 +82,8 @@ def clean_db(app):
         _db.session.query(Credential).delete()
         _db.session.query(DynamicTableRegistry).delete()
         _db.session.query(DeadLetterEntry).delete()
+        _db.session.query(WebhookDelivery).delete()
+        _db.session.query(EmailOutbox).delete()
         _db.session.query(QueryReport).delete()
         _db.session.query(Setting).delete()
         _db.session.query(Upload).delete()

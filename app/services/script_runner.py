@@ -164,7 +164,8 @@ from app import db
 from app.models import Setting, ExecutionLog
 
 
-def _send_email(to, subject, body, html=False):
+def _send_smtp_email(to, subject, body, html=False):
+    """Low-level transport: send one message immediately over SMTP."""
     host = Setting.get('smtp_host', 'localhost')
     port = int(Setting.get('smtp_port', '587'))
     user = Setting.get('smtp_user', '')
@@ -187,6 +188,16 @@ def _send_email(to, subject, body, html=False):
         server.quit()
     except Exception as e:
         raise RuntimeError(f'Email send failed: {e}')
+
+
+def _send_email(to, subject, body, html=False):
+    """Script-facing helper: enqueue durably, or send inline if disabled (F8)."""
+    from flask import current_app
+
+    if current_app.config.get('EMAIL_OUTBOX_ENABLED', True):
+        from app.services.delivery import enqueue_email
+        return enqueue_email(to, subject, body, html)
+    return _send_smtp_email(to, subject, body, html)
 
 
 class ScriptTimeout(Exception):

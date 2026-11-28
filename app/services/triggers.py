@@ -3,10 +3,14 @@ import hmac as _hmac
 import logging
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from flask import current_app
+from sqlalchemy import func as _sa_func
 
 from app import db
 from app.models import Trigger, ExecutionLog, DeadLetterEntry
+from app.services.delivery import deserialize_payload, serialize_payload
 from app.services.script_runner import execute_script
 
 logger = logging.getLogger(__name__)
@@ -118,7 +122,8 @@ def fire_triggers(event_type, target_table, context=None):
         except Exception as e:
             logger.error(f'Trigger {trigger.name} failed: {e}')
             _add_to_dead_letter(trigger.name, event_type, target_table, str(e),
-                                  module_id=trigger.module_id, script_id=trigger.script_id)
+                                  module_id=trigger.module_id, script_id=trigger.script_id,
+                                  payload=context)
 
 
 def fire_webhook(webhook_slug, payload=None, provided_token=None,
@@ -182,7 +187,8 @@ def fire_webhook(webhook_slug, payload=None, provided_token=None,
         except Exception as e:
             logger.error(f'Webhook trigger {trigger.name} failed: {e}')
             _add_to_dead_letter(trigger.name, 'webhook', webhook_slug, str(e),
-                                  module_id=trigger.module_id, script_id=trigger.script_id)
+                                  module_id=trigger.module_id, script_id=trigger.script_id,
+                                  payload=payload)
 
 
 def fire_webhook_async(webhook_slug, payload=None, provided_token=None,
@@ -238,12 +244,14 @@ def fire_webhook_async(webhook_slug, payload=None, provided_token=None,
     return execution_ids
 
 
-def _add_to_dead_letter(trigger_name, event_type, target, error_msg, module_id=None, script_id=None):
+def _add_to_dead_letter(trigger_name, event_type, target, error_msg,
+                        module_id=None, script_id=None, payload=None):
     """Persist a failed execution to the durable dead-letter store.
 
     Entries are stored in the database (DeadLetterEntry) so they survive a
     restart and are shared across worker processes, unlike the previous
-    in-memory list.
+    in-memory list. A JSON snapshot of the original payload is kept so replay
+    does not silently run with empty context (Phase 2, F8).
     """
     entry = DeadLetterEntry(
         trigger_name=trigger_name,
@@ -254,6 +262,7 @@ def _add_to_dead_letter(trigger_name, event_type, target, error_msg, module_id=N
         script_id=script_id,
         status='failed',
         retry_count=0,
+        payload_json=serialize_payload(payload),
     )
     db.session.add(entry)
     try:
@@ -342,14 +351,15 @@ def _refire_trigger(entry):
     ).first()
     if not trigger or not trigger.script:
         raise RuntimeError('trigger no longer exists')
+    payload = deserialize_payload(entry.payload_json)
     if entry.event_type == 'webhook':
         extra_globals = {
             'webhook_slug': entry.target,
-            'webhook_payload': {},
+            'webhook_payload': payload,
             'webhook_request': None,
         }
     else:
-        extra_globals = {'trigger_context': {}}
+        extra_globals = {'trigger_context': payload}
     _check_script_result(execute_script(
         trigger.script, source_type=entry.event_type,
         source_name=trigger.name, extra_globals=extra_globals,
@@ -357,27 +367,45 @@ def _refire_trigger(entry):
 
 
 def retry_dead_letter(entry_id):
-    """Re-attempt a failed dead-letter execution.
+    """Atomically claim and re-attempt one dead-letter entry.
 
-    Increments retry_count and flips the entry status based on the re-run.
-    Returns True if the entry existed and was retried.
+    Returns True only when this caller actually performed the retry. Entries
+    already claimed by another worker or marked ``exhausted`` are skipped, so
+    a double-click cannot execute the same payload twice (Phase 2, F8).
     """
-    entry = DeadLetterEntry.query.get(entry_id)
-    if entry is None:
+    retry_limit = int(current_app.config.get('DLQ_MAX_RETRIES', 5))
+    claim_timeout = int(current_app.config.get('DLQ_RETRY_CLAIM_TIMEOUT_SECONDS', 300))
+    stale_cutoff = datetime.now(timezone.utc) - timedelta(seconds=max(claim_timeout, 1))
+    claimed = DeadLetterEntry.query.filter(
+        DeadLetterEntry.id == entry_id,
+        _sa_func.coalesce(DeadLetterEntry.retry_count, 0) < retry_limit,
+        db.or_(
+            DeadLetterEntry.status == 'failed',
+            db.and_(
+                DeadLetterEntry.status == 'retrying',
+                DeadLetterEntry.updated_at <= stale_cutoff,
+            ),
+        ),
+    ).update(
+        {
+            'status': 'retrying',
+            'retry_count': _sa_func.coalesce(DeadLetterEntry.retry_count, 0) + 1,
+        },
+        synchronize_session=False,
+    )
+    if not claimed:
         return False
+    db.session.commit()
 
-    entry.retry_count = (entry.retry_count or 0) + 1
-    entry.status = 'retrying'
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-
+    entry = db.session.get(DeadLetterEntry, entry_id)
     try:
         _refire_trigger(entry)
         entry.status = 'succeeded'
     except Exception as e:
-        entry.status = 'failed'
+        entry.error_message = str(e)[:4000]
+        entry.status = (
+            'exhausted' if (entry.retry_count or 0) >= retry_limit else 'failed'
+        )
         logger.error(f'Retry of dead-letter entry {entry_id} failed: {e}')
     finally:
         try:
@@ -385,5 +413,8 @@ def retry_dead_letter(entry_id):
         except Exception:
             db.session.rollback()
 
-    logger.info(f'Retried dead-letter entry {entry_id} (attempt {entry.retry_count}): status={entry.status}')
+    logger.info(
+        'Retried dead-letter entry %s (attempt %s): status=%s',
+        entry_id, entry.retry_count, entry.status,
+    )
     return True

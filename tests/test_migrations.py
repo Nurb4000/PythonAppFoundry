@@ -138,4 +138,6 @@ class TestMigrationFramework:
             version = _db.session.execute(
                 text('SELECT version_num FROM alembic_version')
             ).scalar()
-            assert version == 'add_trigger_hmac'
+            from alembic.script import ScriptDirectory
+            config = app.extensions['migrate'].migrate.get_config()
+            assert version in ScriptDirectory.from_config(config).get_heads()
