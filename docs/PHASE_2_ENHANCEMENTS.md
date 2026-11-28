@@ -169,8 +169,11 @@ _Updated after each commit with commands and results._
   `tenant_isolation` migration that backfills legacy rows into the default
   tenant. `docs/TENANCY_SCOPE.md` records the architecture and current limits.
   Raw SQL and dynamic/admin paths are still being brought under the same
-  boundary; multi-tenant production use is not supported until this item is
-  marked Done.
+  boundary. The data browser now hides global tables and scopes all reads and
+  writes to the active tenant, and admin decorators derive permissions from the
+  active membership while tenant management stays platform-admin-only. Dynamic
+  tables carry `tenant_id` and only registered tables can be dropped. Multi-
+  tenant production use is not supported until this item is marked Done.
 - P3 adds a dependency-free i18n framework: JSON catalogs in
   `app/translations`, `?lang=` plus session and `Accept-Language` selection,
   and key-text fallback. `DEFAULT_LOCALE`/`SUPPORTED_LOCALES` configure it;

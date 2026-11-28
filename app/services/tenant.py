@@ -363,14 +363,21 @@ def current_membership():
 
 
 def effective_role(user=None):
-    """Return the tenant role when available, falling back to the global role."""
+    """Return the active tenant role, never a stale global role.
+
+    ``user`` may be an explicit principal (API keys) when Flask-Login's
+    ``current_user`` is anonymous.
+    """
     from flask_login import current_user as _current_user
 
-    user = user if user is not None else _current_user
+    explicit = user is not None
+    user = user if explicit else _current_user
     membership = getattr(g, '_tenant_membership', None)
-    if membership is not None and getattr(user, 'is_authenticated', False):
+    if membership is not None and (
+        explicit or getattr(user, 'is_authenticated', False)
+    ) and getattr(membership, 'user_id', None) == getattr(user, 'id', None):
         return membership.role
-    if getattr(user, 'is_authenticated', False):
+    if explicit or getattr(user, 'is_authenticated', False):
         membership = get_membership(user.id)
         if membership is not None:
             return membership.role

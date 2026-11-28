@@ -9,7 +9,7 @@ from flask_login import login_required
 
 from app import db
 from app.models import Tenant, TenantMembership, User
-from app.services.admin_utils import admin_required, render_admin
+from app.services.admin_utils import platform_admin_required, render_admin
 from app.services.audit import log_audit
 from app.services.csrf import csrf_protect
 from app.services.tenant import (
@@ -27,7 +27,7 @@ def _get_tenant(id):
 
 
 @tenants_bp.route('/')
-@admin_required
+@platform_admin_required
 def list_tenants():
     tenants = unscoped_query(Tenant).order_by(Tenant.id).all()
     member_counts = {
@@ -43,7 +43,7 @@ def list_tenants():
 
 
 @tenants_bp.route('/new', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def new_tenant():
     if request.method == 'POST':
@@ -77,7 +77,7 @@ def new_tenant():
 
 
 @tenants_bp.route('/<int:id>/edit', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def edit_tenant(id):
     tenant = _get_tenant(id)
@@ -94,7 +94,7 @@ def edit_tenant(id):
 
 
 @tenants_bp.route('/<int:id>/members', methods=['GET', 'POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def tenant_members(id):
     tenant = _get_tenant(id)
@@ -134,7 +134,7 @@ def tenant_members(id):
 
 
 @tenants_bp.route('/<int:id>/members/<int:user_id>/remove', methods=['POST'])
-@admin_required
+@platform_admin_required
 @csrf_protect
 def remove_member(id, user_id):
     tenant = _get_tenant(id)

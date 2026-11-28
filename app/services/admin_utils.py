@@ -40,28 +40,47 @@ def _deny(reason):
     abort(403)
 
 
-def admin_required(f):
-    """Decorator: only admins can access."""
+def _has_role(*roles):
+    """Resolve the active tenant's role, never a stale global role."""
+    from app.services.tenant import effective_role
+    return effective_role() in roles
+
+
+def platform_admin_required(f):
+    """Decorator: platform-level administration of tenants and memberships."""
     from flask_login import login_required, current_user
 
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
         if current_user.role != 'admin':
+            _deny('platform_admin_role')
+        return f(*a, **kw)
+    return wrapper
+
+
+def admin_required(f):
+    """Decorator: only admins in the active tenant can access."""
+    from flask_login import login_required
+
+    @wraps(f)
+    @login_required
+    def wrapper(*a, **kw):
+        if not _has_role('admin'):
             _deny('admin_role')
         return f(*a, **kw)
     return wrapper
 
 
 def admin_csrf_required(f):
-    """Decorator: admin role + CSRF validation on POST/PUT/PATCH/DELETE."""
-    from flask_login import login_required, current_user
+    """Decorator: tenant admin role + CSRF validation on state changes."""
+    from flask_login import login_required
     from app.services.csrf import validate_csrf_token
 
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
-        if current_user.role != 'admin':
+        if not _has_role('admin'):
             _deny('admin_role')
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             token = (request.form.get('csrf_token', '') or
@@ -74,27 +93,27 @@ def admin_csrf_required(f):
 
 
 def developer_or_admin_required(f):
-    """Decorator: admins and developers can access."""
-    from flask_login import login_required, current_user
+    """Decorator: tenant admins and developers can access."""
+    from flask_login import login_required
 
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
-        if current_user.role not in ('admin', 'developer'):
+        if not _has_role('admin', 'developer'):
             _deny('developer_role')
         return f(*a, **kw)
     return wrapper
 
 
 def dev_or_admin_csrf_required(f):
-    """Decorator: admin/developer role + CSRF validation on POST/PUT/PATCH/DELETE."""
-    from flask_login import login_required, current_user
+    """Decorator: tenant admin/developer role + CSRF validation on state changes."""
+    from flask_login import login_required
     from app.services.csrf import validate_csrf_token
 
     @wraps(f)
     @login_required
     def wrapper(*a, **kw):
-        if current_user.role not in ('admin', 'developer'):
+        if not _has_role('admin', 'developer'):
             _deny('developer_role')
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             token = (request.form.get('csrf_token', '') or

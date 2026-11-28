@@ -84,7 +84,8 @@ def admin_required(f):
         user = _authenticated_user()
         if user is None:
             return jsonify({'error': 'Authentication required'}), 401
-        if user.role != 'admin':
+        from app.services.tenant import effective_role
+        if effective_role(user) != 'admin':
             log_permission_denied('admin_role')
             return jsonify({'error': 'Admin required'}), 403
         return f(*a, **kw)
@@ -447,7 +448,10 @@ def _may_view_execution(execution):
             and key.module_id == execution.module_id
         )
     user = getattr(g, 'api_principal', None)
-    return user is not None and user.role in ('admin', 'developer')
+    if user is None:
+        return False
+    from app.services.tenant import effective_role
+    return effective_role(user) in ('admin', 'developer')
 
 
 @api_bp.route('/execution/<int:execution_id>')

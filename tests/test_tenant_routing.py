@@ -148,3 +148,60 @@ class TestRequestTenantBinding:
         slugs = [m['slug'] for m in response.get_json()]
         assert 'first-api' in slugs
         assert 'second-api' not in slugs
+
+    def test_admin_permissions_follow_the_active_membership(self, client, app_context, clean_db):
+        tenant = create_tenant('Role tenant', 'role-tenant')
+        user = _user('role-user', role='user')
+        db.session.add(user)
+        db.session.commit()
+        db.session.add(TenantMembership(
+            user_id=user.id, tenant_id=tenant.id, role='admin', is_active=True
+        ))
+        db.session.commit()
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(tenant.id)
+        assert client.get('/__admin/modules/').status_code == 200
+        # Tenant management remains a platform-level capability.
+        assert client.get('/__admin/tenants/').status_code == 403
+
+        db.session.query(TenantMembership).filter_by(
+            user_id=user.id, tenant_id=tenant.id
+        ).one().role = 'user'
+        db.session.commit()
+        assert client.get('/__admin/modules/').status_code == 403
+
+    def test_admin_data_browser_cannot_cross_tenants(self, client, app_context, clean_db):
+        first = create_tenant('Data first', 'data-first')
+        second = create_tenant('Data second', 'data-second')
+        user = _user('data-browser')
+        db.session.add(user)
+        db.session.commit()
+        db.session.add(TenantMembership(
+            user_id=user.id, tenant_id=first.id, role='admin', is_active=True
+        ))
+        with tenant_context(first.id):
+            first_module = Module(
+                name='Alpha only', slug='alpha-only', version='1.0.0', author='Test'
+            )
+            db.session.add(first_module)
+            db.session.commit()
+        with tenant_context(second.id):
+            second_module = Module(
+                name='Beta only', slug='beta-only', version='1.0.0', author='Test'
+            )
+            db.session.add(second_module)
+            db.session.commit()
+            second_module_id = second_module.id
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['tenant_id'] = str(first.id)
+        assert client.get('/__admin/data/').status_code == 200
+        response = client.get('/__admin/data/modules/')
+        assert response.status_code == 200
+        body = response.get_data(as_text=True)
+        assert 'Alpha only' in body
+        assert 'Beta only' not in body
+        assert client.get(f'/__admin/data/modules/{second_module_id}/edit').status_code == 404

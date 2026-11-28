@@ -11,10 +11,33 @@ from app.services.exporters import _export_json, _export_xlsx, _export_pdf
 from app import db
 from app.models import Script, DynamicTableRegistry, Module
 from app.services.audit import log_audit
+from app.services.tenant import get_current_tenant_id
 
 data_bp = Blueprint('data', __name__)
 
 SENSITIVE_COLUMNS = {'password_hash', '_password'}
+EDITABLE_EXCLUSIONS = SENSITIVE_COLUMNS | {'tenant_id'}
+
+
+def _is_tenant_table(table):
+    """Only tenant-owned tables are browsable through this admin view."""
+    return 'tenant_id' in table.c
+
+
+def _tenant_stmt(table):
+    """Build a Core statement that cannot cross the active tenant boundary."""
+    stmt = table.select()
+    if _is_tenant_table(table):
+        stmt = stmt.where(table.c.tenant_id == get_current_tenant_id())
+    return stmt
+
+
+def _tenant_count(table):
+    pk_col = list(table.primary_key)[0] if table.primary_key else table.columns[0]
+    stmt = sa.select(func.count(pk_col)).select_from(table)
+    if _is_tenant_table(table):
+        stmt = stmt.where(table.c.tenant_id == get_current_tenant_id())
+    return db.session.execute(stmt).scalar()
 
 
 @data_bp.route('/')
@@ -76,9 +99,12 @@ def list_tables():
         table = db.metadata.tables.get(name)
         if table is None:
             table = Table(name, db.metadata, autoload_with=bind, extend_existing=True)
+        if not _is_tenant_table(table):
+            # Global identity/configuration tables and runtime tables without a
+            # tenant boundary are deliberately hidden from the data browser.
+            continue
         try:
-            pk_col = list(table.primary_key)[0] if table.primary_key else table.columns[0]
-            count = db.session.execute(func.count(pk_col)).scalar()
+            count = _tenant_count(table)
         except Exception:
             count = '?'
         cols = [{'name': c.name, 'type': str(c.type), 'pk': c.primary_key, 'nullable': c.nullable}
@@ -136,14 +162,15 @@ def browse_table(table_name):
     if table_name not in db.metadata.tables:
         return 'Table not found', 404
     table = db.metadata.tables[table_name]
+    if not _is_tenant_table(table):
+        return 'Table not found', 404
     page = request.args.get('page', 1, type=int)
     per_page = 50
 
     columns = [c for c in table.columns if c.name not in SENSITIVE_COLUMNS]
-    pk_col = list(table.primary_key)[0] if table.primary_key else table.columns[0]
-    total = db.session.execute(func.count(pk_col)).scalar()
+    total = _tenant_count(table)
     rows = db.session.execute(
-        table.select().limit(per_page).offset((page - 1) * per_page)
+        _tenant_stmt(table).limit(per_page).offset((page - 1) * per_page)
     ).mappings().fetchall()
 
     total_pages = max(1, (total + per_page - 1) // per_page)
@@ -154,7 +181,7 @@ def browse_table(table_name):
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(col_names)
-        all_rows = db.session.execute(table.select()).mappings().fetchall()
+        all_rows = db.session.execute(_tenant_stmt(table)).mappings().fetchall()
         for row in all_rows:
             w.writerow([str(row.get(c.name, '') or '') for c in columns])
         return Response(
@@ -163,7 +190,7 @@ def browse_table(table_name):
             headers={'Content-Disposition': f'attachment; filename="{table_name}.csv"'},
         )
     if fmt in ('json', 'xlsx', 'pdf'):
-        all_rows = db.session.execute(table.select()).mappings().fetchall()
+        all_rows = db.session.execute(_tenant_stmt(table)).mappings().fetchall()
         exporter = {'json': _export_json, 'xlsx': _export_xlsx, 'pdf': _export_pdf}[fmt]
         return exporter(table_name, col_names, all_rows, False)
 
@@ -178,7 +205,9 @@ def new_row(table_name):
     if table_name not in db.metadata.tables:
         return 'Table not found', 404
     table = db.metadata.tables[table_name]
-    columns = [c for c in table.columns if c.name != 'id' and c.name not in SENSITIVE_COLUMNS]
+    if not _is_tenant_table(table):
+        return 'Table not found', 404
+    columns = [c for c in table.columns if c.name != 'id' and c.name not in EDITABLE_EXCLUSIONS]
 
     if request.method == 'POST':
         values = {}
@@ -202,6 +231,8 @@ def new_row(table_name):
                         values[c.name] = None
                 else:
                     values[c.name] = val
+        # The tenant is always supplied by trusted context, never by the form.
+        values['tenant_id'] = get_current_tenant_id()
         db.session.execute(table.insert().values(**values))
         db.session.commit()
         log_audit('create', 'data', details=f'table={table_name}')
@@ -217,15 +248,19 @@ def edit_row(table_name, id):
     if table_name not in db.metadata.tables:
         return 'Table not found', 404
     table = db.metadata.tables[table_name]
+    if not _is_tenant_table(table):
+        return 'Table not found', 404
     if 'id' not in table.columns:
         return 'Table has no id column', 400
-    row = db.session.execute(table.select().where(table.c.id == id)).mappings().first()
+    row = db.session.execute(
+        _tenant_stmt(table).where(table.c.id == id)
+    ).mappings().first()
     if not row:
         return 'Row not found', 404
 
     columns = []
     for c in table.columns:
-        if c.name == 'id' or c.name in SENSITIVE_COLUMNS:
+        if c.name == 'id' or c.name in EDITABLE_EXCLUSIONS:
             continue
         raw = row[c.name]
         col_type = str(c.type).lower()
@@ -276,7 +311,10 @@ def edit_row(table_name, id):
                         values[info['name']] = None
                 else:
                     values[info['name']] = val
-        db.session.execute(table.update().where(table.c.id == id).values(**values))
+        stmt = table.update().where(table.c.id == id)
+        if _is_tenant_table(table):
+            stmt = stmt.where(table.c.tenant_id == get_current_tenant_id())
+        db.session.execute(stmt.values(**values))
         db.session.commit()
         log_audit('edit', 'data', entity_id=id, details=f'table={table_name}')
         return redirect(url_for('admin.data.browse_table', table_name=table_name))
@@ -291,9 +329,14 @@ def delete_row(table_name, id):
     if table_name not in db.metadata.tables:
         return 'Table not found', 404
     table = db.metadata.tables[table_name]
+    if not _is_tenant_table(table):
+        return 'Table not found', 404
     if 'id' not in table.columns:
         return 'Table has no id column', 400
-    db.session.execute(table.delete().where(table.c.id == id))
+    stmt = table.delete().where(
+        table.c.id == id, table.c.tenant_id == get_current_tenant_id()
+    )
+    db.session.execute(stmt)
     db.session.commit()
     log_audit('delete', 'data', entity_id=id, details=f'table={table_name}')
     return redirect(url_for('admin.data.browse_table', table_name=table_name))
@@ -311,10 +354,20 @@ def delete_table(table_name):
     if table_name in platform_tables:
         flash(f'Cannot drop platform table "{table_name}"', 'error')
         return redirect(url_for('admin.data.list_tables'))
+    # Only dynamic tables registered to the active tenant may be dropped.
+    registry = DynamicTableRegistry.query.filter_by(table_name=table_name).first()
+    if registry is None:
+        flash(f'Table "{table_name}" is not owned by this tenant', 'error')
+        return redirect(url_for('admin.data.list_tables'))
     if table_name not in db.metadata.tables:
         flash(f'Table "{table_name}" not found', 'error')
         return redirect(url_for('admin.data.list_tables'))
     table = db.metadata.tables[table_name]
+    if not _is_tenant_table(table):
+        flash(f'Table "{table_name}" has no tenant boundary', 'error')
+        return redirect(url_for('admin.data.list_tables'))
+    db.session.delete(registry)
+    db.session.commit()
     bind = db.session.get_bind()
     table.drop(bind, checkfirst=True)
     db.metadata.remove(table)

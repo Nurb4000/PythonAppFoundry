@@ -441,7 +441,8 @@ def create_app(config_class=None):
                     and not request.path.startswith('/__auth')):
                 from app.models import Tenant
                 from app.services.tenant import (
-                    get_current_tenant_id, get_memberships, unscoped_query,
+                    effective_role, get_current_tenant_id, get_memberships,
+                    unscoped_query,
                 )
 
                 site_tag = f'{site_name} — ' if site_name else ''
@@ -460,7 +461,7 @@ def create_app(config_class=None):
                     'admin/_nav.html',
                     site_tag=site_tag,
                     username=current_user.username,
-                    role=current_user.role,
+                    role=effective_role(),
                     tenant_options=tenant_options,
                     current_tenant_id=get_current_tenant_id(),
                 )

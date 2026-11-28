@@ -76,7 +76,7 @@ class DynamicModel:
                 if table_name in inspector.get_table_names():
                     actual_cols = {c['name'] for c in inspector.get_columns(table_name)}
                     # If all declared columns exist in the table, return cached
-                    if declared_col_names.issubset(actual_cols):
+                    if (declared_col_names | {'tenant_id'}).issubset(actual_cols):
                         # Check if indexes need updating
                         if indexes:
                             _ensure_indexes(engine, table_name, indexes)
@@ -97,8 +97,14 @@ class DynamicModel:
         if columns is None:
             columns = {}
 
+        from app.services.tenant import get_current_tenant_id
+
         cols = [
             Column('id', Integer, primary_key=True),
+            Column(
+                'tenant_id', Integer, ForeignKey('tenants.id'), nullable=False,
+                index=True, default=get_current_tenant_id,
+            ),
         ]
         for col_name, col_type in columns.items():
             if isinstance(col_type, type) and issubclass(col_type, TypeEngine):
@@ -149,6 +155,24 @@ class DynamicModel:
         except Exception as e:
             logger.warning(f'Failed to evolve dynamic table {table_name}: {e}')
             db.session.rollback()
+
+        # Dynamic tables are not Alembic-owned, so add their tenant boundary
+        # here. Existing legacy rows belong to the default tenant.
+        try:
+            inspector = _sa_inspect(engine)
+            actual_cols = {c['name'] for c in inspector.get_columns(table_name)}
+            if 'tenant_id' not in actual_cols:
+                db.session.execute(text(
+                    f'ALTER TABLE "{table_name}" ADD COLUMN tenant_id INTEGER'
+                ))
+                db.session.execute(text(
+                    f'UPDATE "{table_name}" SET tenant_id = 1 WHERE tenant_id IS NULL'
+                ))
+                db.session.commit()
+        except Exception as e:
+            logger.warning(f'Failed to add tenant boundary to {table_name}: {e}')
+            db.session.rollback()
+        _ensure_indexes(engine, table_name, ['tenant_id'])
 
         model = type(name, (_dynamic_base,), {
             '__table__': table,
