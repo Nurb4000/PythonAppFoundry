@@ -22,6 +22,10 @@ def app(app_dir):
     db_file = str(app_dir / 'test.db')
     os.environ['DATABASE_URL'] = f'sqlite:///{db_file}'
     os.environ['SECRET_KEY'] = 'test-secret-key-42'
+    # Tests run over the plain-HTTP Flask test client; opt out of the secure
+    # cookie default that production uses (Phase 0 review, S3).
+    os.environ['APP_DEBUG'] = 'true'
+    os.environ['SESSION_COOKIE_SECURE'] = 'false'
 
     app = create_app()
     app.config['TESTING'] = True

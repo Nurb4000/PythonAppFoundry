@@ -93,6 +93,7 @@ class TestConfigIsPerApp:
     def test_config_reads_env_on_each_instantiation(self, monkeypatch):
         from app.config import Config
 
+        monkeypatch.setenv('SECRET_KEY', 'a-strong-test-secret-key-12345')
         monkeypatch.setenv('DATABASE_URL', 'sqlite:////tmp/phase0-first.db')
         first = Config()
         monkeypatch.setenv('DATABASE_URL', 'sqlite:////tmp/phase0-second.db')
@@ -104,3 +105,38 @@ class TestConfigIsPerApp:
     def test_test_app_is_bound_to_its_temp_database(self, app):
         assert app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite:///')
         assert 'test.db' in app.config['SQLALCHEMY_DATABASE_URI']
+
+
+class TestSecureDefaults:
+    """S3: weak secrets fail closed; production cookies are secure."""
+
+    def test_weak_secret_rejected_without_debug(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.delenv('APP_DEBUG', raising=False)
+        monkeypatch.setenv('SECRET_KEY', 'change-this-in-production')
+        with pytest.raises(RuntimeError, match='SECRET_KEY'):
+            Config()
+
+    def test_missing_secret_rejected_without_debug(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.delenv('APP_DEBUG', raising=False)
+        monkeypatch.delenv('SECRET_KEY', raising=False)
+        with pytest.raises(RuntimeError, match='SECRET_KEY'):
+            Config()
+
+    def test_debug_permits_placeholder_for_local_dev_only(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.setenv('APP_DEBUG', 'true')
+        monkeypatch.setenv('SECRET_KEY', 'change-this-in-production')
+        assert Config().SECRET_KEY == 'change-this-in-production'
+
+    def test_secure_cookie_defaults_on_in_production(self, monkeypatch):
+        from app.config import Config
+
+        monkeypatch.delenv('APP_DEBUG', raising=False)
+        monkeypatch.delenv('SESSION_COOKIE_SECURE', raising=False)
+        monkeypatch.setenv('SECRET_KEY', 'a-strong-test-secret-key-12345')
+        assert Config().SESSION_COOKIE_SECURE is True

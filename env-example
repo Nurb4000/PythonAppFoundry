@@ -1,8 +1,11 @@
 # Database — relative paths resolve to instance/ folder
-SECRET_KEY=change-this-in-production
+# Generate a strong key with:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+# The app refuses to start until this is a real, non-placeholder value.
+SECRET_KEY=
 DATABASE_URL=sqlite:///data.db
 
 # Server
 APP_PORT=5000
-APP_DEBUG=true
-
+# Debug enables the Werkzeug debugger (remote code execution risk). Leave off.
+APP_DEBUG=false

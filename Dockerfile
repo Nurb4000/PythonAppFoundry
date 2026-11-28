@@ -36,5 +36,6 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD curl -f http://localhost:5000/healthz || exit 1
 
-# Run the application
-CMD ["python", "run.py"]
+# Run the application with a production WSGI server, not the Werkzeug
+# development server. See gunicorn.conf.py (lifecycle cleanup tracked as C3).
+CMD ["gunicorn", "run:app", "-c", "gunicorn.conf.py"]

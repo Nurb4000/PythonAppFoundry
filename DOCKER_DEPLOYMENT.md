@@ -7,7 +7,8 @@
 git clone https://github.com/Nurb4000/PythonAppFoundry
 cd PythonAppFoundry
 cp .env.docker.example .env
-# Edit .env and set SECRET_KEY!
+# Edit .env and set SECRET_KEY! Compose and the app both refuse placeholder values.
+# Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 # Start with SQLite (default)
 docker compose up -d
@@ -45,15 +46,15 @@ Key variables in `.env`:
 |----------|----------|---------|-------------|
 | `SECRET_KEY` | **Yes** | — | Security key (change in production!) |
 | `DATABASE_URL` | No | SQLite | Database connection string |
-| `APP_DEBUG` | No | `true` | Flask debug mode |
+| `APP_DEBUG` | No | `false` | Flask debug mode (never enable in production) |
 | `LLAMA_CPP_URL` | No | — | llama.cpp server URL |
 
 See `.env.docker.example` for all variables.
 
 ## Production Checklist
 
-- [ ] Change `SECRET_KEY` to a random 32-byte hex string
-- [ ] Set `APP_DEBUG=false`
+- [ ] Set `SECRET_KEY` to a random 32-byte hex string (startup fails otherwise)
+- [ ] Keep `APP_DEBUG=false`
 - [ ] Use PostgreSQL instead of SQLite
 - [ ] Enable HTTPS with a reverse proxy
 - [ ] Set up regular database backups

@@ -60,7 +60,7 @@ For the most part the database is fed by XML imports. The original plan was to c
 - **Webhook Retry/Dead Letter** — Failed webhooks are retried up to 3 times with exponential backoff. Failures go to a dead letter queue.
 - **Python Syntax Highlighting** — Script editor now has basic keyword/string/comment highlighting via `python-highlight.js`.
 - **Health Check Enhancement** — `/healthz` now verifies database connectivity, scheduler status, and IMAP configuration.
-- **Configuration Validation** — Warnings for insecure defaults (SECRET_KEY, DATABASE_URL) at startup.
+- **Configuration Validation** — Startup fails closed when `SECRET_KEY` is missing or a known placeholder (local development can opt out with `APP_DEBUG=true`).
 - **Database Migration** — Migrate between SQLite and PostgreSQL directly from the admin UI at `/__admin/db-migration`. Includes automatic backup, data verification, and audit logging. Requires `psycopg2-binary` for PostgreSQL targets.
 - **Global Search** — Instantly find any entity across the platform at `/__admin/search`. Search modules, routes, scripts, forms, users, groups, tasks, triggers, and settings by name, slug, or description.
 - **Dynamic Table Indexing** — Improve query performance for dynamic tables at `/__admin/indexes`. Add indexes to frequently filtered columns via admin UI or `DynamicModel.get_or_create()` with `indexes` parameter.
@@ -96,7 +96,9 @@ Import demo modules to explore the platform:
 ```bash
 git clone https://github.com/Nurb4000/PythonAppFoundry && cd PythonAppFoundry
 pip install -r requirements.txt
-cp .env.example .env 2>/dev/null || touch .env   # defaults work for SQLite
+cp env-example .env
+# Required: replace the empty SECRET_KEY with a generated value
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste into .env
 python3 run.py
 ```
 

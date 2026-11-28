@@ -10,18 +10,46 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
-def _validate_config():
-    """Warn about insecure default configuration values."""
-    secret_key = os.environ.get('SECRET_KEY', '')
-    if not secret_key or secret_key == 'change-this-in-production':
-        logger.warning(
-            'SECURITY: SECRET_KEY is using the default value. '
-            'Set a strong random SECRET_KEY in your .env file for production.'
-        )
+# Placeholder values shipped in example files. These must never be used as a
+# real session-signing key (Phase 0 review, S3).
+_WEAK_SECRET_KEYS = {
+    'change-this-in-production',
+    'change-me-in-production',
+    'change-this-to-a-random-secure-string',
+}
 
-    db_url = os.environ.get('DATABASE_URL', '')
-    if not db_url:
-        logger.info('Using default SQLite database at data.db')
+
+def debug_enabled():
+    """Whether APP_DEBUG opts the process into local-development behaviour."""
+    return os.environ.get('APP_DEBUG', '').strip().lower() in ('1', 'true', 'yes')
+
+
+def _resolve_secret_key():
+    """Return a usable SECRET_KEY, failing closed unless APP_DEBUG is set.
+
+    A predictable session-signing key lets an attacker forge a cookie with
+    ``role=admin``. Logs alone are not enough: deployments must fail to start
+    with a missing or known-placeholder key. Local development can opt into
+    the old lenient behaviour with ``APP_DEBUG=true``.
+    """
+    raw = os.environ.get('SECRET_KEY', '').strip()
+    if raw and raw.lower() not in _WEAK_SECRET_KEYS:
+        return raw
+
+    if debug_enabled():
+        logger.warning(
+            'SECURITY: SECRET_KEY is missing or a placeholder, but APP_DEBUG=true '
+            'allows it for local development only. Never deploy this configuration.'
+        )
+        return raw or 'change-this-in-production'
+
+    raise RuntimeError(
+        'SECRET_KEY is missing or a known placeholder. Generate a strong key '
+        'with: python -c "import secrets; print(secrets.token_urlsafe(48))" '
+        'and set it in .env (or the container environment) before starting '
+        'the application. For local development only, APP_DEBUG=true bypasses '
+        'this check.'
+    )
 
 
 class Config:
@@ -39,19 +67,15 @@ class Config:
     SESSION_COOKIE_SAMESITE = 'Lax'
 
     def __init__(self):
-        _validate_config()
-
-        self.SECRET_KEY = os.environ.get('SECRET_KEY', 'change-this-in-production')
+        self.SECRET_KEY = _resolve_secret_key()
         self.SQLALCHEMY_DATABASE_URI = os.environ.get(
             'DATABASE_URL',
             f'sqlite:///{BASE_DIR / "data.db"}'
         )
-        # Secure flag: cookies only sent over HTTPS. Off by default so the app
-        # is usable over plain HTTP in local dev; set SESSION_COOKIE_SECURE=true
-        # in production (or behind a TLS-terminating proxy) to enforce
-        # HTTPS-only session cookies.
+        # Secure cookies by default in production. Plain-HTTP local development
+        # opts out via APP_DEBUG=true (or an explicit SESSION_COOKIE_SECURE=false).
         self.SESSION_COOKIE_SECURE = os.environ.get(
-            'SESSION_COOKIE_SECURE', 'false'
+            'SESSION_COOKIE_SECURE', 'false' if debug_enabled() else 'true'
         ).lower() == 'true'
         # Max upload size: 16 MB by default. Set MAX_CONTENT_LENGTH env var to
         # override (bytes).
