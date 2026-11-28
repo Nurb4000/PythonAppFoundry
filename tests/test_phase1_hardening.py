@@ -211,3 +211,102 @@ class TestScriptApiSsrf:
         app.config['API_ALLOW_INSECURE_SSL'] = False
         with pytest.raises(ValueError, match='SSL verification'):
             _call_api(url='https://public.example.com/', verify_ssl=False)
+
+
+class TestAsyncExecutionStatus:
+    """C7/C8: failures and timeouts are reported, live pools are not cancelled."""
+
+    def _run(self, app, app_context, sample_script, fake_execute, timeout=None):
+        from app import db
+        from app.models import ScriptExecution
+        from app.services import async_executor
+
+        execution = ScriptExecution(
+            source_type='script', source_name='phase1', script_name='phase1',
+            module_id=sample_script.module_id, status='queued',
+        )
+        db.session.add(execution)
+        db.session.commit()
+        exec_id = execution.id
+
+        monkeypatch_target = async_executor.execute_script
+        original_execute = monkeypatch_target
+        async_executor.execute_script = fake_execute
+        original_timeout = async_executor._get_script_timeout_seconds
+        if timeout is not None:
+            async_executor._get_script_timeout_seconds = lambda: timeout
+        try:
+            async_executor._run_script(app, exec_id, sample_script, {})
+        finally:
+            async_executor.execute_script = original_execute
+            async_executor._get_script_timeout_seconds = original_timeout
+        db.session.expire_all()
+        return db.session.get(ScriptExecution, exec_id)
+
+    def test_error_tuple_is_recorded_as_error(self, app, app_context, sample_script):
+        row = self._run(
+            app, app_context, sample_script,
+            lambda script, extra_globals=None: ('<pre>boom</pre>', 500),
+        )
+        assert row.status == 'error'
+        assert 'boom' in row.error_message
+        assert not row.result_summary
+
+    def test_success_tuple_is_recorded_as_success(self, app, app_context, sample_script):
+        row = self._run(
+            app, app_context, sample_script,
+            lambda script, extra_globals=None: ('done', 200),
+        )
+        assert row.status == 'success'
+        assert row.result_summary == 'done'
+
+    def test_watchdog_marks_hung_execution_as_error(self, app, app_context,
+                                                    sample_script):
+        import time
+
+        def slow_script(script, extra_globals=None):
+            time.sleep(0.15)
+            return 'late result'
+
+        row = self._run(
+            app, app_context, sample_script, slow_script, timeout=0.05,
+        )
+        assert row.status == 'error'
+        assert 'timed out' in row.error_message
+
+    def test_pool_is_not_recreated_when_worker_count_changes(self, app, app_context):
+        from app.models import Setting
+        from app.services.app_state import get_state
+
+        Setting.set('async_workers', '99')
+        state = get_state(app)
+        first = state.get_or_create_pool()
+        second = state.get_or_create_pool(desired_workers=8)
+        assert first is second  # same live pool; no cancellation
+        Setting.set('async_workers', '4')
+
+    def test_trigger_failure_goes_to_dead_letter(self, app, app_context, sample_script):
+        from app import db
+        from app.models import DeadLetterEntry, Trigger
+        from app.services import triggers
+
+        trigger = Trigger(
+            name='phase1-failing-trigger', module_id=sample_script.module_id,
+            script_id=sample_script.id, event_type='insert',
+            target_table='items', enabled=True,
+        )
+        db.session.add(trigger)
+        db.session.commit()
+        original = triggers.execute_script
+        triggers.execute_script = lambda *a, **kw: ('<pre>boom</pre>', 500)
+        try:
+            with pytest.raises(RuntimeError, match='boom'):
+                triggers._check_script_result(
+                    triggers.execute_script(trigger.script)
+                )
+            triggers.fire_triggers('insert', 'items')
+        finally:
+            triggers.execute_script = original
+        entry = DeadLetterEntry.query.filter_by(trigger_name=trigger.name).first()
+        assert entry is not None
+        assert 'boom' in entry.error_message

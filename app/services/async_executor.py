@@ -29,7 +29,12 @@ def _get_script_timeout_seconds():
 
 
 def _get_pool():
-    """Get or create the thread pool via AppState. Recreated if worker count changes."""
+    """Get or create the thread pool via AppState.
+
+    A changed worker setting never tears down a live pool: cancelling queued
+    futures would silently drop executions (Phase 1, C8). The new size applies
+    after the next process restart.
+    """
     try:
         from app.services.app_state import get_state
         state = get_state(current_app._get_current_object())
@@ -39,11 +44,15 @@ def _get_pool():
         global _pool, _max_workers
         from concurrent.futures import ThreadPoolExecutor
         desired = int(Setting.get('async_workers', '4'))
-        if desired != _max_workers or _pool is None:
+        if _pool is None:
             _max_workers = desired
-            if _pool is not None:
-                _pool.shutdown(wait=False, cancel_futures=True)
             _pool = ThreadPoolExecutor(max_workers=_max_workers, thread_name_prefix='paf-async')
+        elif desired != _max_workers:
+            logger.warning(
+                'async_workers changed to %s but the live pool keeps %s workers '
+                'until restart (queued executions are not cancelled)',
+                desired, _max_workers,
+            )
         return _pool
 
 
@@ -87,40 +96,70 @@ def _run_script(app, execution_id, script, extra_globals):
             return
 
         # Async scripts run on a worker thread, where SIGALRM timeouts do not
-        # fire. Start a watchdog that logs the running script's traceback once
-        # it exceeds the configured deadline. CPython cannot forcibly kill a
-        # thread, so this provides timeout *visibility* (ops can see the hang in
-        # logs / restart) rather than reclaiming the worker — combined with the
-        # bounded, configurable pool this prevents a single hung script from
-        # silently starving the executor forever.
+        # fire. CPython cannot kill a thread, so the watchdog records the
+        # timeout in the execution status and dumps a traceback: operators can
+        # see the hang instead of a permanently "running" job (Phase 1, C8).
         timeout = _get_script_timeout_seconds()
         watchdog_done = threading.Event()
+        timed_out = threading.Event()
         watchdog_thread = None
         if timeout:
             def _watchdog():
                 time.sleep(timeout)
-                if not watchdog_done.is_set():
-                    logger.warning(
-                        'Async execution %s exceeded %ds timeout; dumping traceback '
-                        '(restart or scale async_workers to recover the worker pool)',
-                        execution_id, timeout,
+                if watchdog_done.is_set():
+                    return
+                timed_out.set()
+                logger.warning(
+                    'Async execution %s exceeded %ss timeout; dumping traceback '
+                    '(restart or scale async_workers to recover the worker pool)',
+                    execution_id, timeout,
+                )
+                faulthandler.dump_traceback()
+                try:
+                    # Separate thread => separate scoped session.
+                    with app.app_context():
+                        row = db.session.get(ScriptExecution, execution_id)
+                        if row is not None and row.status == 'running':
+                            row.status = 'error'
+                            row.error_message = (
+                                f'Async execution timed out after {timeout}s'
+                            )
+                            db.session.commit()
+                except Exception:
+                    db.session.rollback()
+                    logger.exception(
+                        'Failed to record async timeout for execution %s', execution_id
                     )
-                    faulthandler.dump_traceback()
-            watchdog_thread = threading.Thread(target=_watchdog, name=f'paf-watchdog-{execution_id}', daemon=True)
+
+            watchdog_thread = threading.Thread(
+                target=_watchdog, name=f'paf-watchdog-{execution_id}', daemon=True
+            )
             watchdog_thread.start()
 
         execution.status = 'running'
         execution.started_at = datetime.utcnow()
         db.session.commit()
 
+        timeout_message = f'Async execution timed out after {timeout}s'
         try:
             result = execute_script(script, extra_globals=extra_globals)
-            execution.status = 'success'
-            if isinstance(result, tuple):
-                execution.result_summary = str(result[0])[:4000]
+            if timed_out.is_set():
+                execution.status = 'error'
+                execution.error_message = timeout_message
+            elif (isinstance(result, tuple) and len(result) >= 2
+                  and isinstance(result[1], int) and result[1] >= 400):
+                # execute_script() returns (html, 500) for script failures;
+                # reporting those as success hid webhook/DLQ failures (C7).
+                execution.status = 'error'
+                execution.error_message = str(result[0])[:4000]
             else:
-                execution.result_summary = str(result)[:4000] if result else ''
+                execution.status = 'success'
+                if isinstance(result, tuple):
+                    execution.result_summary = str(result[0])[:4000]
+                else:
+                    execution.result_summary = str(result)[:4000] if result else ''
         except Exception as e:
+            db.session.rollback()
             execution.status = 'error'
             execution.error_message = str(e)[:4000]
         finally:
@@ -133,8 +172,10 @@ def _run_script(app, execution_id, script, extra_globals):
                     (execution.completed_at - execution.started_at).total_seconds() * 1000
                 )
             db.session.commit()
+            final_status = execution.status
+            db.session.remove()
 
-        logger.info(f'Async execution {execution_id} completed: {execution.status}')
+        logger.info(f'Async execution {execution_id} completed: {final_status}')
 
 
 def submit_import(xml_str, update_existing=False, module_id=None, version_comment='',

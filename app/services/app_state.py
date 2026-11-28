@@ -35,7 +35,12 @@ class AppState:
         self.default_tenant = None
 
     def get_or_create_pool(self, desired_workers=None):
-        """Get or create the thread pool, recreating if worker count changes."""
+        """Get or create the thread pool without cancelling in-flight work.
+
+        Changing ``async_workers`` while the app is running only logs a
+        warning; the new size takes effect on the next process restart
+        (Phase 1, C8).
+        """
         if desired_workers is None:
             from app.models import Setting
             try:
@@ -44,15 +49,19 @@ class AppState:
                 desired_workers = 4
 
         with self._lock:
-            if desired_workers != self.max_workers or self.pool is None:
+            if self.pool is None:
                 self.max_workers = desired_workers
-                if self.pool is not None:
-                    self.pool.shutdown(wait=False, cancel_futures=True)
                 self.pool = ThreadPoolExecutor(
                     max_workers=self.max_workers,
                     thread_name_prefix='paf-async',
                 )
-                logger.info(f'Thread pool (re)created with {self.max_workers} workers')
+                logger.info(f'Thread pool created with {self.max_workers} workers')
+            elif desired_workers != self.max_workers:
+                logger.warning(
+                    'async_workers changed to %s; keeping %s live workers until '
+                    'restart so queued executions are not dropped',
+                    desired_workers, self.max_workers,
+                )
         return self.pool
 
     def shutdown(self):

@@ -16,7 +16,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | S8 | Block SSRF in script `call_api()` | Done | `fix(security): block SSRF in script call_api()` |
 | C3 | Gunicorn lifecycle and single scheduler owner | Pending | — |
 | C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Pending | — |
-| C7/C8 | Async status/cancellation normalization | Pending | — |
+| C7/C8 | Async execution status/timeouts; pool cancellation | Done | `fix: report async failures and preserve live pools` |
 | C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Pending | — |
 | S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
 | S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Done | `fix(security): escape script-generated markup` |
@@ -35,6 +35,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after S9) | 226 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py tests/test_script_runner.py tests/test_sandbox_guard.py tests/test_webhook_hmac.py -q` (after S2) | 40 passed |
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after S8) | 14 passed |
+| 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after C7/C8) | 19 passed |
+| 2026-11-28 | `python -m pytest -q` (after C7/C8) | 241 passed, 1 skipped |
 
 ## Deferred to Phase 2
 

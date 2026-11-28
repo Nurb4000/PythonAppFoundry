@@ -51,6 +51,13 @@ def verify_webhook_signature(body: bytes, provided_signature: str, secret: str) 
     return _hmac.compare_digest(expected, provided_signature)
 
 
+def _check_script_result(result):
+    """Treat execute_script()'s (html, 500) error tuples as failures (C7)."""
+    if (isinstance(result, tuple) and len(result) >= 2
+            and isinstance(result[1], int) and result[1] >= 400):
+        raise RuntimeError(str(result[0]))
+
+
 def fire_triggers(event_type, target_table, context=None):
     if context is None:
         context = {}
@@ -66,11 +73,12 @@ def fire_triggers(event_type, target_table, context=None):
             continue
         try:
             logger.info(f'Firing trigger: {trigger.name} ({event_type} on {target_table})')
-            execute_script(trigger.script, source_type='trigger', source_name=trigger.name, extra_globals={
+            result = execute_script(trigger.script, source_type='trigger', source_name=trigger.name, extra_globals={
                 'event_type': event_type,
                 'target_table': target_table,
                 'trigger_context': context,
             })
+            _check_script_result(result)
         except Exception as e:
             logger.error(f'Trigger {trigger.name} failed: {e}')
             _add_to_dead_letter(trigger.name, event_type, target_table, str(e),
@@ -119,11 +127,12 @@ def fire_webhook(webhook_slug, payload=None, provided_token=None,
         try:
             t0 = time.time()
             logger.info(f'Firing webhook trigger: {trigger.name} ({webhook_slug})')
-            execute_script(trigger.script, source_type='webhook', source_name=trigger.name, extra_globals={
+            result = execute_script(trigger.script, source_type='webhook', source_name=trigger.name, extra_globals={
                 'webhook_slug': webhook_slug,
                 'webhook_payload': payload,
                 'webhook_request': None,
             })
+            _check_script_result(result)
             duration_ms = int((time.time() - t0) * 1000)
             
             log = ExecutionLog(
@@ -305,8 +314,10 @@ def _refire_trigger(entry):
         }
     else:
         extra_globals = {'trigger_context': {}}
-    execute_script(trigger.script, source_type=entry.event_type,
-                   source_name=trigger.name, extra_globals=extra_globals)
+    _check_script_result(execute_script(
+        trigger.script, source_type=entry.event_type,
+        source_name=trigger.name, extra_globals=extra_globals,
+    ))
 
 
 def retry_dead_letter(entry_id):
