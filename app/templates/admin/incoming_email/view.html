@@ -11,9 +11,11 @@
 </table>
 {% if e.body_html %}
 <h3>HTML Body</h3>
-<div style="border:1px solid #ddd;border-radius:4px;padding:1rem;margin-bottom:1rem;max-height:500px;overflow-y:auto;background:#fff;">
-  {{ e.body_html|safe }}
-</div>
+{# Incoming email is untrusted input: render it in a fully sandboxed frame
+   with no scripts and no access to the parent origin (Phase 1, S11). #}
+<iframe title="Email HTML body" sandbox="" referrerpolicy="no-referrer"
+        style="width:100%;height:500px;border:1px solid #ddd;border-radius:4px;background:#fff;"
+        srcdoc="{{ e.body_html }}"></iframe>
 {% endif %}
 {% if e.body_text %}
 <h3>Plain Text Body</h3>

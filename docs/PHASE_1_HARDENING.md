@@ -20,7 +20,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Pending | — |
 | S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
 | S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Pending | — |
-| S11 | Sanitize/escape incoming email HTML | Pending | — |
+| S11 | Sanitize/escape incoming email HTML | Done | `fix(security): sandbox untrusted incoming email HTML` |
 | S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | Pending | — |
 
 ## Verification log
@@ -30,6 +30,7 @@ _Updated after each commit with commands and results._
 | Date | Command | Result |
 |---|---|---|
 | 2026-11-28 | `python -m pytest tests/test_file_upload.py -q` (after S5) | 12 passed |
+| 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after S11) | 1 passed |
 
 ## Deferred to Phase 2
 
