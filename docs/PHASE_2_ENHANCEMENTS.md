@@ -15,7 +15,7 @@ security-relevant (notably F3 group restrictions).
 | ID | Item | Status | Commit |
 |---|---|---|---|
 | F3 | Bundle schema v2: preserve group restrictions, flags, BPMN, and version fidelity | Done | `feat: preserve module fidelity across bundle and version round-trips` |
-| F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Pending | — |
+| F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Done | `feat: add verified backups with restore preflight and retention` |
 | F5 | Audit policy matrix and missing audit events | Pending | — |
 | F6 | OpenAPI generated from live routes and aligned auth | Done | `feat: generate OpenAPI from live routes with honest auth` |
 | F7 | Wire structured logging or remove the claim | Done | `feat: wire opt-in structured logging` |
@@ -46,6 +46,10 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_url_smoke.py -q` (after F12/F13) | 2 passed |
 | 2026-11-28 | `python -m pytest -q` (after F12/F13) | 288 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F12/F13) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_backup.py -q` (after F4) | 8 passed |
+| 2026-11-28 | `python -m pytest -q` (after F4) | 296 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F4) | no issues |
+| 2026-11-28 | `python -m flake8 app/services/backup.py app/routes/admin_backup.py app/services/scheduler.py app/config.py tests/test_backup.py --select=F821,F841` | no issues |
 
 ## Operational notes
 
@@ -71,3 +75,10 @@ _Updated after each commit with commands and results._
   `admin/_nav.html` with `url_for()` links, adds Backups/API Keys/API Logs/OAuth
   and a search box for admins, and relies on Jinja escaping for the username
   and site name.
+- Backups are consistent SQLite snapshots with a JSON manifest (SHA-256, size,
+  Alembic revision, trigger). Restore rejects unverified, corrupted, or
+  revision-mismatched backups, disposes live connections, creates an emergency
+  backup, clears stale WAL/SHM files, and restores atomically. `BACKUP_RETENTION_COUNT`
+  controls pruning. `BACKUP_AUTO_INTERVAL_MINUTES` (default `0`, disabled)
+  enables scheduled snapshots via the scheduler's `_backup_maintenance` job;
+  retention runs hourly regardless.

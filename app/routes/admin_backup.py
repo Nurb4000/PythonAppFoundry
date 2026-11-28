@@ -1,5 +1,7 @@
-from flask import Blueprint, request, redirect, url_for, flash
+from flask import Blueprint, redirect, url_for, flash
 import os
+
+from app.services.backup import BackupVerificationError
 from app.services.csrf import csrf_protect
 from app.services.admin_utils import admin_required, render_admin
 from app.services.audit import log_audit
@@ -18,23 +20,27 @@ def backup_database():
 @admin_required
 @csrf_protect
 def create_backup_route():
-    """Create a database backup."""
+    """Create a checksummed database backup."""
     from app.services.backup import create_backup
+
     try:
         backup_path = create_backup()
-        log_audit('create', 'backup', details=os.path.basename(backup_path))
-        flash(f'Backup created: {os.path.basename(backup_path)}')
-        return redirect(url_for('admin.backup.list_backups'))
-    except Exception as e:
-        flash(f'Backup failed: {e}', 'error')
+    except Exception as exc:
+        flash(f'Backup failed: {exc}', 'error')
         return redirect(url_for('admin.dashboard.dashboard'))
+
+    filename = os.path.basename(backup_path)
+    log_audit('create', 'backup', details=filename)
+    flash(f'Backup created: {filename}')
+    return redirect(url_for('admin.backup.list_backups'))
 
 
 @backup_bp.route('/list')
 @admin_required
 def list_backups():
-    """List available backups."""
+    """List available backups with verification status."""
     from app.services.backup import list_backups as _list_backups
+
     backups = _list_backups()
     return render_admin('Backups', 'admin/backup/list.html', backups=backups)
 
@@ -42,13 +48,13 @@ def list_backups():
 @backup_bp.route('/<path:path>/download')
 @admin_required
 def download_backup(path):
-    """Download a backup file."""
-    from app.services.backup import list_backups, download_backup as _download
-    backups = list_backups()
-    for b in backups:
-        if b['filename'] == path:
-            return _download(b['path'])
-    flash('Backup not found', 'error')
+    """Download a verified backup file."""
+    from app.services.backup import download_backup as _download
+
+    try:
+        return _download(path)
+    except (BackupVerificationError, FileNotFoundError) as exc:
+        flash(f'Backup unavailable: {exc}', 'error')
     return redirect(url_for('admin.backup.list_backups'))
 
 
@@ -56,16 +62,16 @@ def download_backup(path):
 @admin_required
 @csrf_protect
 def delete_backup(path):
-    """Delete a backup file."""
-    from app.services.backup import list_backups, delete_backup as _delete
-    backups = list_backups()
-    for b in backups:
-        if b['filename'] == path:
-            _delete(b['path'])
-            log_audit('delete', 'backup', details=path)
-            flash(f'Backup {path} deleted')
-            return redirect(url_for('admin.backup.list_backups'))
-    flash('Backup not found', 'error')
+    """Delete a backup file and its manifest."""
+    from app.services.backup import delete_backup as _delete
+
+    try:
+        _delete(path)
+    except (BackupVerificationError, FileNotFoundError, OSError) as exc:
+        flash(f'Backup not deleted: {exc}', 'error')
+    else:
+        log_audit('delete', 'backup', details=path)
+        flash(f'Backup {path} deleted')
     return redirect(url_for('admin.backup.list_backups'))
 
 
@@ -73,19 +79,21 @@ def delete_backup(path):
 @admin_required
 @csrf_protect
 def restore_backup(path):
-    """Restore database from a backup."""
-    from app.services.backup import list_backups, restore_backup as _restore
-    backups = list_backups()
-    for b in backups:
-        if b['filename'] == path:
-            try:
-                _restore(b['path'])
-                log_audit('restore', 'backup', details=path)
-                flash(f'Database restored from {path}. Restart the application to apply changes.')
-                return redirect(url_for('admin.backup.list_backups'))
-            except Exception as e:
-                flash(f'Restore failed: {e}', 'error')
-                return redirect(url_for('admin.backup.list_backups'))
-    flash('Backup not found', 'error')
-    return redirect(url_for('admin.backup.list_backups'))
+    """Restore only after checksum, SQLite, and schema preflight checks."""
+    from app.services.backup import restore_backup as _restore
 
+    try:
+        manifest = _restore(path)
+    except (BackupVerificationError, FileNotFoundError, OSError) as exc:
+        log_audit('restore_rejected', 'backup', details=f'{path}: {exc}')
+        flash(f'Restore failed: {exc}', 'error')
+    else:
+        log_audit(
+            'restore', 'backup',
+            details=f'{path} (revision={manifest.get("alembic_revision")})',
+        )
+        flash(
+            f'Database restored from {path}. Restart the application to '
+            'apply migrations if needed.'
+        )
+    return redirect(url_for('admin.backup.list_backups'))

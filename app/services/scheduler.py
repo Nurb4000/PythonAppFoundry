@@ -177,7 +177,9 @@ def _check_query_reports():
             logger.warning(f'Scheduled query report "{q.name}" failed: {e}')
 
 
-_SYSTEM_JOBS = ('_query_report_check', '_incoming_mail_check')
+_SYSTEM_JOBS = (
+    '_query_report_check', '_incoming_mail_check', '_backup_maintenance',
+)
 
 
 def _ensure_system_jobs(sched):
@@ -200,6 +202,15 @@ def _ensure_system_jobs(sched):
             id='_incoming_mail_check',
             replace_existing=True,
             name='Incoming Mail Check',
+        )
+    if '_backup_maintenance' not in jobs:
+        sched.add_job(
+            func=_backup_maintenance_wrapper,
+            trigger='interval',
+            minutes=1,
+            id='_backup_maintenance',
+            replace_existing=True,
+            name='Backup Maintenance',
         )
 
 
@@ -327,6 +338,37 @@ def _check_incoming_mail_wrapper():
         return
     with app.app_context():
         _check_incoming_mail()
+
+
+def _backup_maintenance():
+    """Prune old backups and take scheduled snapshots (Phase 2, F4)."""
+    from app.services.backup import backup_due, cleanup_old_backups, create_backup
+
+    state = _get_state()
+    now = datetime.now(timezone.utc)
+
+    last_cleanup = state.last_run_guard.get('_backup_cleanup')
+    if not last_cleanup or now - last_cleanup >= timedelta(hours=1):
+        cleanup_old_backups()
+        state.last_run_guard['_backup_cleanup'] = now
+
+    last_backup = state.last_run_guard.get('_backup')
+    if backup_due(last_backup, now):
+        create_backup(trigger='scheduled')
+        state.last_run_guard['_backup'] = now
+        logger.info('Scheduled database backup created')
+
+
+def _backup_maintenance_wrapper():
+    state = _get_state()
+    app = state.scheduler_app
+    if app is None:
+        return
+    with app.app_context():
+        try:
+            _backup_maintenance()
+        except Exception as exc:
+            logger.error(f'Backup maintenance failed: {exc}')
 
 
 def refresh_tasks():

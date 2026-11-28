@@ -11,6 +11,8 @@
   <th>Filename</th>
   <th>Size</th>
   <th>Created</th>
+  <th>Integrity</th>
+  <th>Schema</th>
   <th>Actions</th>
 </tr></thead>
 <tbody>
@@ -19,8 +21,16 @@
   <td><code>{{ b.filename }}</code></td>
   <td>{{ '%0.1f MB'|format(b.size / 1048576) }}</td>
   <td>{{ b.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</td>
+  <td>{{ 'Verified' if b.verified else 'Unverified' }}</td>
+  <td><code>{{ b.alembic_revision or '—' }}</code></td>
   <td>
+    {% if b.verified %}
     <a href="{{ url_for('admin.backup.download_backup', path=b.filename) }}">Download</a>
+    <form method="POST" action="{{ url_for('admin.backup.restore_backup', path=b.filename) }}" style="display:inline" onsubmit="return confirm('Replace the current database with {{ b.filename }}? An emergency backup is created first.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Restore</button>
+    </form>
+    {% endif %}
     <form method="POST" action="{{ url_for('admin.backup.delete_backup', path=b.filename) }}" style="display:inline" onsubmit="return confirm('Delete backup {{ b.filename }}?')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" style="background:none;border:none;color:#c00;cursor:pointer;text-decoration:underline;padding:0;font:inherit">Delete</button>

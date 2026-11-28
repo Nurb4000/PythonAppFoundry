@@ -86,6 +86,14 @@ class Config:
         self.STRUCTURED_LOGGING = os.environ.get(
             'STRUCTURED_LOGGING', 'false'
         ).strip().lower() in ('1', 'true', 'yes')
+        # Backups are checksummed and carry their Alembic revision. Retention
+        # removes old backups; scheduled creation is opt-in (0 disables it).
+        self.BACKUP_RETENTION_COUNT = int(
+            os.environ.get('BACKUP_RETENTION_COUNT', '10')
+        )
+        self.BACKUP_AUTO_INTERVAL_MINUTES = int(
+            os.environ.get('BACKUP_AUTO_INTERVAL_MINUTES', '0')
+        )
         self.LLAMA_CPP_URL = os.environ.get('LLAMA_CPP_URL', 'http://localhost:8080')
         self.LLAMA_CPP_MODEL = os.environ.get('LLAMA_CPP_MODEL', '')
         self.AI_MAX_TOKENS = int(os.environ.get('AI_MAX_TOKENS', '4096'))
