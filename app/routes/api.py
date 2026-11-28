@@ -271,14 +271,30 @@ def api_webhook(slug):
     # Extract HMAC signature from header
     provided_signature = request.headers.get('X-Webhook-Signature', '')
 
+    # Fail closed: a configured webhook must present a valid token or HMAC
+    # signature before any trigger is fired (S7). Legacy senders can opt out
+    # temporarily with WEBHOOK_ALLOW_UNAUTHENTICATED=true.
+    from app.services.triggers import webhook_auth_status
+    authenticated, _configured = webhook_auth_status(
+        slug, provided_token=provided_token, raw_body=raw_body,
+        provided_signature=provided_signature,
+    )
+    if not authenticated and not current_app.config.get(
+            'WEBHOOK_ALLOW_UNAUTHENTICATED', False):
+        return jsonify({'error': 'Webhook authentication required'}), 401
+
     # Check for async mode
     async_mode = request.args.get('async', 'false').lower() in ('true', '1', 'yes')
 
     if async_mode:
-        execution_ids = fire_webhook_async(
-            slug, payload, provided_token=provided_token,
-            raw_body=raw_body, provided_signature=provided_signature,
-        )
+        from app.services.async_executor import AsyncCapacityExceeded
+        try:
+            execution_ids = fire_webhook_async(
+                slug, payload, provided_token=provided_token,
+                raw_body=raw_body, provided_signature=provided_signature,
+            )
+        except AsyncCapacityExceeded as exc:
+            return jsonify({'error': str(exc)}), 503
         return jsonify({
             'status': 'queued',
             'webhook': slug,

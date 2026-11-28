@@ -97,3 +97,18 @@ class Config:
         self.API_MAX_RESPONSE_BYTES = int(
             os.environ.get('API_MAX_RESPONSE_BYTES', str(5 * 1024 * 1024))
         )
+        # Webhooks must present a configured token or valid HMAC signature by
+        # default. The opt-out exists only to migrate legacy integrations and
+        # should be removed once senders are updated (Phase 1, S7).
+        self.WEBHOOK_ALLOW_UNAUTHENTICATED = os.environ.get(
+            'WEBHOOK_ALLOW_UNAUTHENTICATED', 'false'
+        ).lower() == 'true'
+        # Global cap on queued/running async executions across all workers.
+        # 0 disables the cap; stale rows older than ASYNC_STALE_AFTER_SECONDS
+        # are recovered so a dead worker cannot wedge the queue forever.
+        self.ASYNC_MAX_CONCURRENT_EXECUTIONS = int(
+            os.environ.get('ASYNC_MAX_CONCURRENT_EXECUTIONS', '50')
+        )
+        self.ASYNC_STALE_AFTER_SECONDS = int(
+            os.environ.get('ASYNC_STALE_AFTER_SECONDS', '300')
+        )

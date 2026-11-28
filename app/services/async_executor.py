@@ -9,7 +9,7 @@ import faulthandler
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import current_app
 from app import db
@@ -61,26 +61,88 @@ _pool = None
 _max_workers = 4
 
 
+class AsyncCapacityExceeded(RuntimeError):
+    """Raised when the global async execution cap is reached."""
+
+
+def _reserve_execution(app, source_type, source_name, script, correlation_id):
+    """Atomically reserve one queued execution slot.
+
+    The count and insert happen in one SQL statement so all Gunicorn workers
+    share the same cap (Phase 1, S7). Rows left behind by dead workers are
+    recovered first so a crashed process cannot wedge the queue.
+    """
+    from sqlalchemy import text
+
+    cap = int(app.config.get('ASYNC_MAX_CONCURRENT_EXECUTIONS', 50))
+    stale_after = int(app.config.get('ASYNC_STALE_AFTER_SECONDS', 300))
+    now = datetime.utcnow()
+
+    if stale_after > 0:
+        db.session.execute(
+            text("UPDATE script_executions SET status = 'error', "
+                 "error_message = 'Recovered stale execution after worker restart' "
+                 "WHERE status IN ('queued', 'running') "
+                 "AND COALESCE(started_at, created_at) < :cutoff"),
+            {'cutoff': now - timedelta(seconds=stale_after)},
+        )
+
+    if cap <= 0:
+        execution = ScriptExecution(
+            source_type=source_type,
+            source_name=source_name or script.name,
+            script_name=script.name,
+            module_id=script.module_id,
+            correlation_id=correlation_id,
+            status='queued',
+        )
+        db.session.add(execution)
+        db.session.commit()
+        return execution.id
+
+    bind = db.session.bind
+    if bind is not None and bind.dialect.name == 'postgresql':
+        db.session.execute(text('SELECT pg_advisory_xact_lock(104729)'))
+
+    result = db.session.execute(
+        text("INSERT INTO script_executions "
+             "(source_type, source_name, script_name, module_id, "
+             "correlation_id, status, created_at) "
+             "SELECT :source_type, :source_name, :script_name, :module_id, "
+             ":correlation_id, 'queued', :created_at "
+             "WHERE (SELECT COUNT(*) FROM script_executions "
+             "WHERE status IN ('queued', 'running')) < :cap"),
+        {
+            'source_type': source_type,
+            'source_name': (source_name or script.name)[:200],
+            'script_name': script.name[:200],
+            'module_id': script.module_id,
+            'correlation_id': correlation_id[:100] if correlation_id else None,
+            'created_at': now,
+            'cap': cap,
+        },
+    )
+    if not result.rowcount:
+        db.session.rollback()
+        raise AsyncCapacityExceeded(
+            f'Async execution queue full ({cap} concurrent jobs); try again later'
+        )
+    exec_id = result.lastrowid
+    db.session.commit()
+    return exec_id
+
+
 def submit_script(script, source_type='webhook', source_name=None,
                   extra_globals=None, correlation_id=None):
     """Submit a script for background execution.
 
     Returns the ScriptExecution.id for status polling.
     """
-    execution = ScriptExecution(
-        source_type=source_type,
-        source_name=source_name or script.name,
-        script_name=script.name,
-        module_id=script.module_id,
-        correlation_id=correlation_id,
-        status='queued',
-    )
-    db.session.add(execution)
-    db.session.commit()
-
-    exec_id = execution.id
     # Capture the app object at submit time so background threads can use it
     app = current_app._get_current_object()
+    exec_id = _reserve_execution(
+        app, source_type, source_name or script.name, script, correlation_id
+    )
     pool = _get_pool()
     pool.submit(_run_script, app, exec_id, script, extra_globals or {})
 

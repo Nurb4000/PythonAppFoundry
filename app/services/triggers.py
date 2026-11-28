@@ -37,7 +37,9 @@ def compute_webhook_signature(body: bytes, secret: str) -> str:
 def verify_webhook_signature(body: bytes, provided_signature: str, secret: str) -> bool:
     """Verify an HMAC-SHA256 signature against the stored secret.
 
-    Uses constant-time comparison to prevent timing attacks.
+    Uses constant-time comparison to prevent timing attacks. A common
+    ``sha256=`` prefix is accepted for compatibility with generic webhook
+    senders.
 
     Args:
         body: Raw request body bytes
@@ -47,8 +49,42 @@ def verify_webhook_signature(body: bytes, provided_signature: str, secret: str) 
     Returns:
         True if signature is valid, False otherwise
     """
+    if not provided_signature:
+        return False
+    provided_signature = provided_signature.strip()
+    if provided_signature.startswith('sha256='):
+        provided_signature = provided_signature[len('sha256='):]
     expected = compute_webhook_signature(body, secret)
     return _hmac.compare_digest(expected, provided_signature)
+
+
+def webhook_auth_status(webhook_slug, provided_token=None, raw_body=None,
+                        provided_signature=None):
+    """Return ``(authenticated, credentials_configured)`` for a webhook slug.
+
+    The endpoint uses this to reject unauthenticated calls before any script
+    can execute (Phase 1, S7). A slug with no configured triggers has nothing
+    to execute and is treated as authenticated.
+    """
+    triggers = db.session.query(Trigger).filter_by(
+        event_type='webhook', target_table=webhook_slug, enabled=True
+    ).all()
+    if not triggers:
+        return True, False
+
+    configured = False
+    for trigger in triggers:
+        if trigger.auth_token:
+            configured = True
+            if provided_token and secrets.compare_digest(
+                    trigger.auth_token, provided_token):
+                return True, True
+        if trigger.hmac_secret:
+            configured = True
+            if provided_signature and raw_body is not None and verify_webhook_signature(
+                    raw_body, provided_signature, trigger.hmac_secret):
+                return True, True
+    return not configured, configured
 
 
 def _check_script_result(result):

@@ -12,7 +12,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 |---|---|---|---|
 | C2 | Real Alembic baseline; `hmac_secret` migration; remove startup `create_all()`; schema-parity test | Done | `fix: own schema with Alembic from empty databases` |
 | S2 | Close script sandbox escape; make trust model explicit | Done | `fix(security): validate script AST before execution` |
-| S7 | Require token/HMAC on webhooks; global async concurrency cap | Pending | — |
+| S7 | Require token/HMAC on webhooks; global async concurrency cap | Done | `fix(security): authenticate webhooks and cap async queue` |
 | S8 | Block SSRF in script `call_api()` | Done | `fix(security): block SSRF in script call_api()` |
 | C3 | Gunicorn lifecycle and single scheduler owner | Done | `fix: give Gunicorn one scheduler owner and safe hooks` |
 | C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Done | `fix: preserve scheduler system jobs and live status` |
@@ -44,6 +44,7 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_migrations.py -q` (after C2) | 14 passed |
 | 2026-11-28 | `python -m pytest -q` (after C2) | 249 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest -q` (after C9/C10) | 253 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest -q` (after S7) | 257 passed, 1 skipped |
 
 ## Operational notes
 
@@ -67,6 +68,13 @@ _Updated after each commit with commands and results._
   key (or a network-restricted scraper) rather than anonymous access. API-key
   rate limits and all `rate_limit_attempts` writes are atomic in one SQL
   statement; the in-memory fallback is process-local and mutex-protected.
+- Webhooks with configured triggers now require a valid `token`/Bearer value
+  or `X-Webhook-Signature` before any script runs. Set
+  `WEBHOOK_ALLOW_UNAUTHENTICATED=true` only as a temporary migration escape
+  hatch for legacy senders. Async submissions are capped globally by
+  `ASYNC_MAX_CONCURRENT_EXECUTIONS` (default 50, `0` disables); full queues
+  return HTTP 503. Rows stuck from a dead worker are recovered after
+  `ASYNC_STALE_AFTER_SECONDS` (default 300) so the cap cannot wedge forever.
 
 
 ## Deferred to Phase 2

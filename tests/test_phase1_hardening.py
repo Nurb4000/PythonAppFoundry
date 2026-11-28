@@ -453,3 +453,91 @@ class TestApiKeyEnforcement:
 
     def test_execution_status_requires_authentication(self, client):
         assert client.get('/__api/execution/1').status_code == 401
+
+
+class TestWebhookAuthentication:
+    """S7: configured webhooks must present a token or valid HMAC signature."""
+
+    @staticmethod
+    def _create_trigger(app_context, slug, auth_token='', hmac_secret=''):
+        from app import db
+        from app.models import Module, Script, Trigger
+
+        module = Module(name='Webhook module', slug=f'wh-{slug}', version='1.0.0',
+                        author='Test')
+        db.session.add(module)
+        db.session.commit()
+        script = Script(module_id=module.id, name='handler', language='python',
+                        source_code='_result = "fired"')
+        db.session.add(script)
+        db.session.commit()
+        trigger = Trigger(module_id=module.id, name=f'trigger-{slug}',
+                          event_type='webhook', target_table=slug,
+                          script_id=script.id, auth_token=auth_token,
+                          hmac_secret=hmac_secret)
+        db.session.add(trigger)
+        db.session.commit()
+        return trigger
+
+    def test_unauthenticated_webhook_is_rejected(self, client, clean_db, app_context):
+        self._create_trigger(app_context, 'auth-token-hook', auth_token='s3cret')
+        response = client.post('/__api/webhook/auth-token-hook', json={'x': 1})
+        assert response.status_code == 401
+
+    def test_valid_token_and_hmac_are_accepted(self, client, clean_db, app_context):
+        import json as _json
+        from app.services.triggers import compute_webhook_signature
+
+        self._create_trigger(app_context, 'token-hook', auth_token='s3cret')
+        self._create_trigger(app_context, 'hmac-hook', hmac_secret='a' * 64)
+
+        assert client.post(
+            '/__api/webhook/token-hook?token=s3cret', json={'x': 1}
+        ).status_code == 200
+
+        body = _json.dumps({'x': 1}).encode('utf-8')
+        signature = compute_webhook_signature(body, 'a' * 64)
+        assert client.post(
+            '/__api/webhook/hmac-hook', data=body, content_type='application/json',
+            headers={'X-Webhook-Signature': f'sha256={signature}'},
+        ).status_code == 200
+
+    def test_legacy_opt_in_allows_unauthenticated_webhook(self, client, clean_db,
+                                                          app, app_context,
+                                                          monkeypatch):
+        self._create_trigger(app_context, 'legacy-hook', auth_token='s3cret')
+        monkeypatch.setitem(app.config, 'WEBHOOK_ALLOW_UNAUTHENTICATED', True)
+        assert client.post('/__api/webhook/legacy-hook', json={}).status_code == 200
+
+
+class TestAsyncConcurrencyCap:
+    """S7: async executions share one DB-backed concurrency cap."""
+
+    def test_second_submission_is_rejected_at_cap(self, app, app_context,
+                                                   sample_module, monkeypatch):
+        from types import SimpleNamespace
+
+        from app import db
+        from app.models import Script, ScriptExecution
+        from app.services import async_executor
+
+        script = Script(module_id=sample_module.id, name='cap-test',
+                        language='python', source_code='_result = 1')
+        db.session.add(script)
+        db.session.commit()
+        db.session.query(ScriptExecution).delete()
+        db.session.commit()
+
+        monkeypatch.setitem(app.config, 'ASYNC_MAX_CONCURRENT_EXECUTIONS', 1)
+        monkeypatch.setattr(
+            async_executor, '_get_pool',
+            lambda: SimpleNamespace(submit=lambda *args, **kwargs: None),
+        )
+
+        with app.test_request_context('/'):
+            first = async_executor.submit_script(script, 'test')
+            with pytest.raises(async_executor.AsyncCapacityExceeded):
+                async_executor.submit_script(script, 'test')
+
+        assert first is not None
+        assert db.session.query(ScriptExecution).count() == 1
