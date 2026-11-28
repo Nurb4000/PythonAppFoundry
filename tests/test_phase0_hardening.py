@@ -33,3 +33,55 @@ class TestDoubleRenderSsti:
     def test_audit_page_is_not_double_wrapped(self, logged_in_client):
         body = logged_in_client.get('/__admin/audit').get_data(as_text=True)
         assert body.count('<body') == 1, 'admin/base.html must be rendered exactly once'
+
+
+class TestApiEndpointsRestored:
+    """C1: the API query-run and OpenAPI endpoints must not raise NameError."""
+
+    def test_api_run_query_returns_rows(self, logged_in_client, sample_module):
+        from app.models import QueryReport
+
+        q = QueryReport(module_id=sample_module.id, name='api-query', sql='SELECT 1 AS value')
+        db.session.add(q)
+        db.session.commit()
+
+        resp = logged_in_client.post(f'/__api/queries/{q.id}/run', data={})
+        assert resp.status_code == 200
+        assert resp.get_json()['rows'] == [[1]]
+
+    def test_api_run_query_rejects_writes(self, logged_in_client, sample_module):
+        from app.models import QueryReport
+
+        q = QueryReport(module_id=sample_module.id, name='api-query-write', sql='SELECT 1')
+        db.session.add(q)
+        db.session.commit()
+
+        resp = logged_in_client.post(
+            f'/__api/queries/{q.id}/run', data={'sql': 'DROP TABLE users'}
+        )
+        assert resp.status_code == 400
+        assert 'error' in resp.get_json()
+
+    def test_openapi_json_endpoint(self, logged_in_client):
+        resp = logged_in_client.get('/__api/openapi.json')
+        assert resp.status_code == 200
+        spec = resp.get_json()
+        assert spec['openapi'].startswith('3.')
+        assert 'paths' in spec
+
+    def test_metrics_dead_letter_count_uses_status(self, client, app_context):
+        from unittest.mock import patch
+        from app.models import DeadLetterEntry
+
+        db.session.add(DeadLetterEntry(
+            trigger_name='phase0-test', event_type='webhook',
+            error_message='boom', status='failed',
+        ))
+        db.session.commit()
+
+        with patch('app.services.metrics.set_dead_letter_count') as set_count:
+            resp = client.get('/__api/metrics')
+
+        assert resp.status_code == 200
+        set_count.assert_called_once()
+        assert set_count.call_args.args[0] >= 1

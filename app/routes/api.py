@@ -1,9 +1,10 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app, Response
 from flask_login import login_required, current_user
 
 from app import db
 from app.models import Module, Route, Script, Form, ScheduledTask, Trigger
 from app.services.bundle import export_module, import_module
+from app.services.sql_builder import validate_read_only
 
 api_bp = Blueprint('api', __name__)
 
@@ -170,7 +171,8 @@ def api_run_query(id):
                         'borderWidth': 1,
                     })
         duration = int((_t.time() - t0) * 1000)
-        q.last_run = _t.time()
+        from datetime import datetime, timezone
+        q.last_run = datetime.now(timezone.utc)
         db.session.commit()
         return jsonify({
             'columns': columns, 'rows': rows,
@@ -300,14 +302,18 @@ def api_metrics():
     from app.services.metrics import generate_metrics, set_dead_letter_count
     from flask import Response
 
-    # Update dead letter queue count from DB
+    # Update dead letter queue count from DB. Entries use `status`, not a
+    # `retried` boolean (Phase 0 review, F1).
     try:
         from app.models import DeadLetterEntry
         from app import db
-        dlq_count = db.session.query(DeadLetterEntry).filter_by(retried=False).count()
+        from sqlalchemy import or_
+        dlq_count = db.session.query(DeadLetterEntry).filter(
+            or_(DeadLetterEntry.status != 'succeeded', DeadLetterEntry.status.is_(None))
+        ).count()
         set_dead_letter_count(dlq_count)
-    except Exception:
-        pass
+    except Exception as exc:
+        current_app.logger.warning('Unable to refresh dead-letter metric: %s', exc)
 
     return Response(
         generate_metrics(),

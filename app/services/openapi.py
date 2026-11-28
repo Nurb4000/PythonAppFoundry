@@ -11,7 +11,7 @@ def generate_openapi_spec(app, db_session):
     from app.models import Route, Module, Script
     
     routes = db_session.query(Route).all()
-    modules = {m.id: m for m in db.session.query(Module).all()}
+    modules = {m.id: m for m in db_session.query(Module).all()}
     
     paths = {}
     components = {
