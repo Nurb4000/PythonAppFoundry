@@ -759,3 +759,147 @@ class TestCsrfAndStateChanges:
         assert logged_in_client.post(url, data=data).status_code == 302
         provider = db.session.query(OAuthProvider).filter_by(provider_id='phase1-test').one()
         assert provider.client_secret == 'new-secret'
+
+
+class TestExecutionAccessAndErrorRedaction:
+    """S15/S16: status is authorized and raw errors never reach clients."""
+
+    TOKEN = 'phase1-csrf-token'
+
+    @staticmethod
+    def _seed(app):
+        import bcrypt
+        from app.models import Module, ScriptExecution, User
+        from app.services.api_key import create_api_key
+
+        def user(name, role):
+            return User(
+                username=name,
+                password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+                role=role, is_active=True, is_approved=True,
+            )
+
+        with app.app_context():
+            admin = user('phase1-status-admin', 'admin')
+            dev = user('phase1-status-dev', 'developer')
+            viewer = user('phase1-status-viewer', 'viewer')
+            module = Module(name='Status module', slug='phase1-status-module',
+                            version='1.0.0', author='Test')
+            other_module = Module(name='Other module', slug='phase1-status-other',
+                                  version='1.0.0', author='Test')
+            db.session.add_all([admin, dev, viewer, module, other_module])
+            db.session.commit()
+            execution = ScriptExecution(
+                source_type='webhook', source_name='status-test',
+                script_name='status_script', module_id=module.id,
+                status='error', error_message='secret /etc/passwd stack trace',
+                result_summary='secret result',
+            )
+            db.session.add(execution)
+            db.session.commit()
+            _scoped, scoped_token = create_api_key('scoped', admin.id, module.id)
+            _wrong, wrong_token = create_api_key('wrong scope', admin.id, other_module.id)
+            _unscoped, unscoped_token = create_api_key('unscoped', admin.id)
+            return {
+                'execution_id': execution.id,
+                'admin_id': admin.id,
+                'dev_id': dev.id,
+                'viewer_id': viewer.id,
+                'scoped_token': scoped_token,
+                'wrong_token': wrong_token,
+                'unscoped_token': unscoped_token,
+            }
+
+    def test_status_endpoint_authorization_and_redaction(self, app, client, clean_db):
+        seeded = self._seed(app)
+        url = f"/__api/execution/{seeded['execution_id']}"
+
+        assert client.get(url).status_code == 401
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(seeded['viewer_id'])
+        assert client.get(url).status_code == 403
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(seeded['dev_id'])
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body['status'] == 'error'
+        assert 'error' in body
+        assert 'error_message' not in body
+        assert 'result_summary' not in body
+        assert 'secret' not in resp.get_data(as_text=True)
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(seeded['admin_id'])
+        assert client.get(url).status_code == 200
+
+        api_client = app.test_client()
+        assert api_client.get(
+            url, headers={'X-API-Key': seeded['scoped_token']}
+        ).status_code == 200
+        assert api_client.get(
+            url, headers={'X-API-Key': seeded['wrong_token']}
+        ).status_code == 403
+        assert api_client.get(
+            url, headers={'X-API-Key': seeded['unscoped_token']}
+        ).status_code == 403
+
+    def test_script_traceback_is_not_returned(self, app_context, sample_script):
+        from app.services import script_runner
+
+        sample_script.source_code = "raise ValueError('secret /etc/passwd')"
+        db.session.commit()
+
+        result = script_runner.execute_script(sample_script)
+        assert isinstance(result, tuple) and result[1] == 500
+        body = result[0]
+        assert 'secret' not in body
+        assert '/etc/passwd' not in body
+        assert 'Traceback' not in body
+
+        log = db.session.query(script_runner.ExecutionLog).filter_by(
+            source_name=sample_script.name,
+        ).first()
+        assert log is not None
+        assert 'secret /etc/passwd' in log.error_message
+
+    def test_api_import_errors_are_redacted(self, logged_in_client, monkeypatch):
+        import io
+        from app.routes import api as api_routes
+
+        def boom(*args, **kwargs):
+            raise RuntimeError('secret /etc/passwd')
+
+        monkeypatch.setattr(api_routes, 'import_module', boom)
+        with logged_in_client.session_transaction() as sess:
+            sess['csrf_token'] = self.TOKEN
+        resp = logged_in_client.post(
+            '/__api/modules/import',
+            data={'file': (io.BytesIO(b'<module/>'), 'module.xml'),
+                  'csrf_token': self.TOKEN},
+        )
+        assert resp.status_code == 400
+        assert 'secret' not in resp.get_data(as_text=True)
+        assert resp.get_json()['error'] == 'Module import failed'
+
+    def test_bpmn_import_errors_are_redacted(self, logged_in_client, monkeypatch):
+        from app.routes import bpmn as bpmn_routes
+
+        def boom(*args, **kwargs):
+            raise RuntimeError('secret /etc/passwd')
+
+        monkeypatch.setattr(bpmn_routes, 'import_module', boom)
+        with logged_in_client.session_transaction() as sess:
+            sess['csrf_token'] = self.TOKEN
+        resp = logged_in_client.post(
+            '/__admin/bpmn/import',
+            json={'xml': '<module/>'},
+            headers={'X-CSRF-Token': self.TOKEN},
+        )
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body['success'] is False
+        assert 'secret' not in resp.get_data(as_text=True)
+        assert body['error'] == 'Import failed; see server logs'

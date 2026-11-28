@@ -212,6 +212,10 @@ def _run_script(app, execution_id, script, extra_globals):
                   and isinstance(result[1], int) and result[1] >= 400):
                 # execute_script() returns (html, 500) for script failures;
                 # reporting those as success hid webhook/DLQ failures (C7).
+                logger.error(
+                    'Async execution %s returned error status %s: %s',
+                    execution_id, result[1], result[0],
+                )
                 execution.status = 'error'
                 execution.error_message = str(result[0])[:4000]
             else:
@@ -222,6 +226,9 @@ def _run_script(app, execution_id, script, extra_globals):
                     execution.result_summary = str(result)[:4000] if result else ''
         except Exception as e:
             db.session.rollback()
+            # Detail is for the admin debug view; clients only see a generic
+            # status through /__api/execution/<id> (S16).
+            logger.exception('Async execution %s failed', execution_id)
             execution.status = 'error'
             execution.error_message = str(e)[:4000]
         finally:
@@ -300,8 +307,8 @@ def _run_import(app, job_id, xml_str, update_existing, module_id, version_commen
             job.result_summary = summary
         except Exception as e:
             job.status = 'failed'
+            logger.exception('Async import job %s failed', job.id)
             job.result_summary = str(e)[:4000]
-            logger.error(f'Async import {job_id} failed: {e}')
         finally:
             try:
                 db.session.commit()

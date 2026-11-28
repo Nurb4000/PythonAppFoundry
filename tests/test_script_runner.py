@@ -136,7 +136,9 @@ class TestScriptSandbox:
 
         result = execute_script(s, source_type='script', source_name='getattr_test')
         # Should error since getattr is removed
-        assert 'error' in str(result).lower() or 'builtin' in str(result).lower()
+        lowered = str(result).lower()
+        assert ('error' in lowered or 'builtin' in lowered
+                or 'not permitted' in lowered)
 
 
 class TestScriptTimeout:

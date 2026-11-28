@@ -169,10 +169,12 @@ class TestUploadIntegration:
         )
         assert resp.status_code in (200, 302)
 
-    def test_upload_max_content_length(self, app, client, admin_user, clean_db):
+    def test_upload_max_content_length(self, app, client, admin_user, clean_db,
+                                       monkeypatch):
         """File exceeding MAX_CONTENT_LENGTH should return 413."""
-        # Set a small limit for this test
-        app.config['MAX_CONTENT_LENGTH'] = 100  # 100 bytes
+        # Restore the normal limit after this test so later tests are not
+        # affected by the deliberately small value.
+        monkeypatch.setitem(app.config, 'MAX_CONTENT_LENGTH', 100)  # 100 bytes
 
         with client.session_transaction() as sess:
             sess['_user_id'] = str(admin_user.id)

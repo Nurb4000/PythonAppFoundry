@@ -417,6 +417,8 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
 
         except Exception as e:
             last_error = e
+            logger.warning('call_api() request failed (attempt %s)', attempt + 1,
+                           exc_info=True)
             if attempt < retries:
                 _time.sleep(backoff * (2 ** attempt))
                 continue
@@ -424,18 +426,19 @@ def _call_api(method='GET', url=None, headers=None, json=None, data=None,
             return {
                 'status_code': 0,
                 'headers': {},
-                'body': str(e),
+                'body': '',
                 'elapsed_ms': elapsed,
-                'error': str(e),
+                'error': 'Request failed',
             }
 
     elapsed = int((_time.time() - t0) * 1000)
+    logger.warning('call_api() exhausted retries', exc_info=last_error)
     return {
         'status_code': 0,
         'headers': {},
-        'body': str(last_error),
+        'body': '',
         'elapsed_ms': elapsed,
-        'error': str(last_error),
+        'error': 'Request failed',
     }
 
 
@@ -627,14 +630,30 @@ def execute_script(script, route=None, extra_globals=None, source_type='route', 
         _save_log(log_entry)
         return f'<pre style="color:#c00;">Script timed out after {timeout}s</pre>', 500
 
-    except Exception as e:
+    except (PermissionError, ImportError) as e:
+        # These messages are authored by the sandbox validator, not derived
+        # from exception details, so they are safe for the script author.
         tb = traceback.format_exc()
         _duration_ms = int((time.time() - t0) * 1000)
         log_entry.duration_ms = _duration_ms
         log_entry.status = 'error'
         log_entry.error_message = f'{e}\n\n{tb}'[:4000]
         _save_log(log_entry)
-        return f'<pre style="color:#c00;">Script error in {script.name}:\n{e}\n\n{tb}</pre>', 500
+        return f'<pre style="color:#c00;">{escape(str(e))}</pre>', 500
+    except Exception as e:
+        # Keep the full traceback in the admin-only ExecutionLog view, but
+        # never send it to an HTTP client (S16).
+        tb = traceback.format_exc()
+        logger.exception('Script %s failed', script.name)
+        _duration_ms = int((time.time() - t0) * 1000)
+        log_entry.duration_ms = _duration_ms
+        log_entry.status = 'error'
+        log_entry.error_message = f'{e}\n\n{tb}'[:4000]
+        _save_log(log_entry)
+        return (
+            f'<pre style="color:#c00;">Script error in {escape(script.name)}; '
+            'contact an administrator</pre>', 500,
+        )
     finally:
         if old_alarm is not None:
             signal.alarm(0)

@@ -21,7 +21,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
 | S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Done | `fix(security): escape script-generated markup` |
 | S11 | Sanitize/escape incoming email HTML | Done | `fix(security): sandbox untrusted incoming email HTML` |
-| S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | In progress (CSRF/GET/refine done) | `fix(security): close CSRF gaps and stop GET state changes` |
+| S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | Done | `fix(security): authenticate status and redact client errors` |
 
 ## Verification log
 
@@ -46,6 +46,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after C9/C10) | 253 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest -q` (after S7) | 257 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest -q` (after S12/S13/S14/S17/S18) | 266 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest -q` (after S15/S16) | 270 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` | no issues |
 
 ## Operational notes
 
@@ -83,6 +85,19 @@ _Updated after each commit with commands and results._
   calls now send the token. Destructive GET routes render a confirmation page
   only — log clearing, backup creation, and module deletion require POST.
   `/__admin/chat/refine/<id>` is POST-only and developer/admin-only.
+  CSRF decorators stay outside the auth decorators so `g._api_key_id` is set
+  before the CSRF check; API-key requests are therefore exempt from CSRF
+  because they carry no ambient cookie credentials.
+- `/__api/execution/<id>` is no longer public: admin/developer sessions may
+  poll any execution, while API keys must be scoped to that execution's module
+  (admin-owned keys are not a global bypass). The response contains coarse
+  status fields only; result summaries and error messages stay in the
+  admin-only debug view. Async webhook callers that return `status_url` must
+  present a session or a module-scoped `X-API-Key` when polling.
+- HTTP clients never receive Python tracebacks or raw exception text. Script
+  errors are logged server-side with `logger.exception()` and stored in the
+  admin-only `ExecutionLog`; clients get a generic message. Sandbox validation
+  errors remain explicit because those messages are authored by the platform.
 
 
 ## Deferred to Phase 2

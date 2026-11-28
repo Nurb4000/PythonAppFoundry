@@ -1,3 +1,5 @@
+import logging
+
 from flask import Blueprint, request, jsonify, render_template
 from flask_login import login_required, current_user
 
@@ -9,6 +11,7 @@ from app.services.audit import log_audit
 from app.services.csrf import csrf_protect
 
 bpmn_bp = Blueprint('bpmn', __name__, url_prefix='/__admin/bpmn')
+logger = logging.getLogger(__name__)
 
 BPMN_SYSTEM_PROMPT = """You are a module generator for a database-driven web application platform. Your task is to convert BPMN 2.0 process diagrams into platform module XML.
 
@@ -89,7 +92,8 @@ Generate a complete platform module XML that implements this workflow."""
 
     response = _call_llm(messages)
     if response.startswith('Error:'):
-        return jsonify({'success': False, 'error': response})
+        logger.error('BPMN LLM conversion failed: %s', response)
+        return jsonify({'success': False, 'error': 'Conversion failed; see server logs'})
 
     # Extract XML from response
     import re
@@ -138,6 +142,8 @@ def import_route():
             'id': module.id,
         })
     except ValueError as e:
+        # XML validation messages are authored by us and safe for the caller.
         return jsonify({'success': False, 'error': str(e)})
-    except Exception as e:
-        return jsonify({'success': False, 'error': f'Import error: {e}'})
+    except Exception:
+        logger.exception('BPMN module import failed')
+        return jsonify({'success': False, 'error': 'Import failed; see server logs'})

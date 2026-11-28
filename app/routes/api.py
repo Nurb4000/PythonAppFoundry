@@ -1,3 +1,4 @@
+import logging
 from functools import wraps
 
 from flask import Blueprint, g, request, jsonify, current_app, Response
@@ -10,6 +11,7 @@ from app.services.csrf import csrf_protect
 from app.services.sql_builder import validate_read_only
 
 api_bp = Blueprint('api', __name__)
+logger = logging.getLogger(__name__)
 
 
 def _authenticated_user():
@@ -19,6 +21,7 @@ def _authenticated_user():
     ``g._api_key_id`` so API logs can attribute the request (C10).
     """
     if current_user.is_authenticated:
+        g.api_principal = current_user
         return current_user
 
     token = request.headers.get('X-API-Key') or request.args.get('api_key')
@@ -37,6 +40,9 @@ def _authenticated_user():
     g._api_key_id = key.id
     g.api_key = key
     g.api_key_user = user
+    # Cache the principal so downstream decorators/views do not re-run API-key
+    # validation (which would consume rate-limit budget twice).
+    g.api_principal = user
     return user
 
 
@@ -95,8 +101,9 @@ def api_import():
             'message': f'Module "{module.name}" imported',
             'slug': module.slug,
         })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 400
+    except Exception:
+        logger.exception('Module import via API failed')
+        return jsonify({'error': 'Module import failed'}), 400
 
 
 @api_bp.route('/modules', methods=['GET'])
@@ -144,8 +151,9 @@ def api_upload_file():
             'url': f'/uploads/{upload.filename}',
             'created_at': upload.created_at.isoformat() if upload.created_at else None,
         })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 400
+    except Exception:
+        logger.exception('File upload via API failed')
+        return jsonify({'error': 'Upload failed'}), 400
 
 
 @api_bp.route('/uploads', methods=['GET'])
@@ -192,6 +200,10 @@ def api_run_query(id):
     chart_datasets = []
     try:
         sql = validate_read_only(request.form.get('sql', q.sql))
+    except ValueError as e:
+        # Validation messages are authored by us and safe to show to the caller.
+        return jsonify({'error': str(e)}), 400
+    try:
         result = db.session.execute(db.text(sql))
         if result.returns_rows:
             columns = list(result.keys())
@@ -232,9 +244,11 @@ def api_run_query(id):
             'chart_title': q.chart_title,
             'duration_ms': duration,
         })
-    except Exception as e:
+    except Exception:
+        db.session.rollback()
+        logger.exception('Query report %s failed', id)
         duration = int((_t.time() - t0) * 1000)
-        return jsonify({'error': str(e), 'duration_ms': duration}), 400
+        return jsonify({'error': 'Query execution failed', 'duration_ms': duration}), 400
 
 
 @api_bp.route('/webhook/<slug>', methods=['POST'])
@@ -313,17 +327,54 @@ def api_webhook(slug):
         return jsonify({'status': 'ok', 'webhook': slug})
 
 
+def _may_view_execution(execution):
+    """Restrict async execution status to privileged sessions or scoped keys.
+
+    ``ScriptExecution`` rows contain script names, module IDs, correlation IDs
+    and (in the admin debug view) error details.  They are not public.  Admin
+    and developer sessions may inspect any row; API keys must be scoped to the
+    same module as the execution (C10/S15).  Webhook callers that want to poll
+    an async run must therefore use a module-scoped API key.
+    """
+    # API keys are scoped by module regardless of the owning user's role; an
+    # admin-owned key must not become a global status reader.
+    key = getattr(g, 'api_key', None)
+    if key is not None:
+        return (
+            key.module_id is not None
+            and key.module_id == execution.module_id
+        )
+    user = getattr(g, 'api_principal', None)
+    return user is not None and user.role in ('admin', 'developer')
+
+
 @api_bp.route('/execution/<int:execution_id>')
 @api_key_or_login_required
 def api_execution_status(execution_id):
     """Poll for async script execution status. Returns Retry-After header for pending jobs."""
+    from app.models import ScriptExecution
     from app.services.async_executor import get_status
     from flask import make_response
-    
+
+    execution = db.session.get(ScriptExecution, execution_id)
+    if execution is None:
+        return jsonify({'error': 'Execution not found'}), 404
+    if not _may_view_execution(execution):
+        return jsonify({'error': 'Execution access denied'}), 403
+
     status = get_status(execution_id)
     if not status:
         return jsonify({'error': 'Execution not found'}), 404
-    
+
+    # Details (result_summary/error_message) stay in the admin debug view.
+    # Only coarse state is returned over HTTP (S15/S16).
+    status.pop('result_summary', None)
+    status.pop('error_message', None)
+    if status.get('status') == 'error':
+        status['error'] = 'Execution failed; details are available to administrators'
+    elif status.get('status') == 'timeout':
+        status['error'] = 'Execution timed out'
+
     resp = make_response(jsonify(status))
     if status['status'] in ('queued', 'running'):
         resp.headers['Retry-After'] = '2'
