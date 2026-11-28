@@ -90,3 +90,55 @@ class TestScriptOutputEscaping:
         ).get_data(as_text=True)
         assert payload not in body
         assert '&lt;/textarea&gt;' in body
+
+
+class TestScriptSandboxHardening:
+    """S2: reflection-based sandbox escapes are rejected before exec()."""
+
+    def _run_source(self, app_context, sample_script, source, extra_globals=None):
+        from app import db
+        from app.models import Script
+        from app.services.script_runner import execute_script
+
+        script = Script(
+            module_id=sample_script.module_id, name='phase1-sandbox-test',
+            language='python', source_code=source,
+        )
+        db.session.add(script)
+        db.session.commit()
+        return execute_script(
+            script, source_type='script', source_name=script.name,
+            extra_globals=extra_globals,
+        )
+
+    def test_dunder_traversal_is_blocked(self, app_context, sample_script):
+        result = self._run_source(
+            app_context, sample_script,
+            '_result = ().__class__.__base__.__subclasses__()',
+        )
+        assert 'not permitted' in str(result)
+
+    def test_type_and_eval_are_blocked(self, app_context, sample_script):
+        for source in ('_result = type(1)', "_result = eval('1+1')"):
+            result = self._run_source(app_context, sample_script, source)
+            assert 'not permitted' in str(result)
+
+    def test_builtins_import_is_blocked(self, app_context, sample_script):
+        result = self._run_source(
+            app_context, sample_script,
+            "_result = __import__('builtins').open('/etc/passwd').read()",
+        )
+        assert 'not permitted' in str(result) or 'blocked' in str(result)
+
+    def test_extra_globals_cannot_replace_builtins(self, app_context, sample_script):
+        result = self._run_source(
+            app_context, sample_script, "_result = eval('1+1')",
+            extra_globals={'__builtins__': {'eval': eval}},
+        )
+        assert 'not permitted' in str(result)
+
+    def test_normal_script_still_runs(self, app_context, sample_script):
+        result = self._run_source(
+            app_context, sample_script, '_result = 6 * 7',
+        )
+        assert '42' in str(result)

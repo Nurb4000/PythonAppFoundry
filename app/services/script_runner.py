@@ -17,6 +17,63 @@ from sqlalchemy import event as _sql_event
 logger = logging.getLogger(__name__)
 
 
+# ── Script trust model (Phase 1, S2) ─────────────────────────────────────────
+# Scripts are *untrusted*: they are authored in the admin UI, imported from
+# bundles, and executed by public routes and webhooks. They get a restricted
+# builtins dict, a restricted import hook, and an AST check that rejects
+# reflection (dunder traversal, type/eval/exec, frame walking). Work that needs
+# real Python privileges belongs outside this runner, not behind a weaker
+# "sandbox" flag.
+BLOCKED_MODULES = {
+    'os', 'subprocess', 'sys', 'importlib', 'pkg_resources',
+    'ctypes', 'socket', 'http', 'urllib', 'requests',
+    'shutil', 'tempfile', 'pickle', 'marshal', 'codecs',
+    'threading', 'multiprocessing', 'signal',
+    # Ways to recover the real builtins or execute arbitrary code:
+    'builtins', 'inspect', 'gc', 'code', 'codeop', 'runpy',
+    'traceback', 'pdb', 'bdb', 'site', 'pty', 'commands',
+}
+_FORBIDDEN_CALLS = {
+    'eval', 'exec', 'compile', 'getattr', 'setattr', 'delattr', 'vars', 'dir',
+    'type', 'object', 'breakpoint', 'help', 'open', 'memoryview',
+}
+
+
+def _validate_script_source(source, name='script'):
+    """Reject reflection and dangerous imports before compiling a script."""
+    import ast
+
+    try:
+        tree = ast.parse(source, f'<script:{name}>')
+    except SyntaxError:
+        return  # compile() below reports syntax errors as usual
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr.startswith('_'):
+            raise PermissionError(
+                f'Private/dunder attribute "{node.attr}" is not permitted in scripts'
+            )
+        if isinstance(node, ast.Name) and node.id.startswith('__'):
+            raise PermissionError(
+                f'Dunder name "{node.id}" is not permitted in scripts'
+            )
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in _FORBIDDEN_CALLS:
+                raise PermissionError(
+                    f'Call to "{node.func.id}" is not permitted in scripts'
+                )
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names]
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names.append(node.module)
+            for module in names:
+                root = module.split('.')[0]
+                if root in BLOCKED_MODULES or root.startswith('_'):
+                    raise ImportError(
+                        f'Module "{module}" is blocked for security reasons'
+                    )
+
+
 # Thread-local flag used to gate the sensitive-table read guard so it only
 # activates while a sandboxed script is actually executing (never for normal
 # admin/request code that legitimately reads settings).
@@ -327,15 +384,7 @@ def execute_script(script, route=None, extra_globals=None, source_type='route', 
         source_name=source_name,
     )
 
-    # Blocked modules — scripts cannot import these for security
-    BLOCKED_MODULES = {
-        'os', 'subprocess', 'sys', 'importlib', 'pkg_resources',
-        'ctypes', 'socket', 'http', 'urllib', 'requests',
-        'shutil', 'tempfile', 'pickle', 'marshal', 'codecs',
-        'threading', 'multiprocessing', 'signal',
-    }
-
-    # Custom __import__ that blocks dangerous modules
+    # Custom __import__ that blocks dangerous modules (same allowlist as AST check)
     import builtins as _builtins
     _original_import = _builtins.__import__
 
@@ -372,10 +421,8 @@ def execute_script(script, route=None, extra_globals=None, source_type='route', 
         'abs': abs,
         'round': round,
         'isinstance': isinstance,
-        'type': type,
-        # NOTE: getattr/setattr/hasattr/dir were intentionally removed.
-        # They allow dunder attribute traversal (e.g. __class__/__mro__/
-        # __subclasses__) which is a well-known Python sandbox-escape vector.
+        # Reflection helpers (getattr/setattr/hasattr/dir/type/eval/exec and
+        # dunder attribute access) are rejected by _validate_script_source.
         'print': print,
         'ValueError': ValueError,
         'TypeError': TypeError,
@@ -419,6 +466,9 @@ def execute_script(script, route=None, extra_globals=None, source_type='route', 
 
     if extra_globals:
         safe_globals.update(extra_globals)
+    # Callers may inject helpers, but must never be able to replace the
+    # restricted builtins (Phase 1, S2).
+    safe_globals['__builtins__'] = safe_builtins
 
     if route:
         safe_globals['route'] = route
@@ -432,12 +482,16 @@ def execute_script(script, route=None, extra_globals=None, source_type='route', 
     try:
         source = script.source_code
 
-        # Try direct execution first (supports _result = x pattern)
+        # Try direct execution first (supports _result = x pattern).
+        # Validate both the original and wrapped source: the AST check rejects
+        # dunder traversal / reflection before any code is compiled (S2).
+        _validate_script_source(source, script.name)
         try:
             compiled = compile(source, f'<script:{script.name}>', 'exec')
         except SyntaxError as syn:
             if 'return' in str(syn) and 'outside function' in str(syn):
                 source = _wrap_in_function(source)
+                _validate_script_source(source, script.name)
                 compiled = compile(source, f'<script:{script.name}>', 'exec')
             else:
                 raise
