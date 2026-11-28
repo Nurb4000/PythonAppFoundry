@@ -319,6 +319,8 @@ def create_app(config_class=None):
                     and not request.path.startswith('/__api')
                     and not request.path.startswith('/__auth')):
                 site_tag = f'{site_name} — ' if site_name else ''
+                # Escape once for all role branches (S4: stored XSS via username).
+                safe_username = _html.escape(str(current_user.username))
                 if current_user.role == 'admin':
                     bar = f'''<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
                 <span style="font-weight:600;color:#e94560">{site_tag}Admin</span>
@@ -348,7 +350,7 @@ def create_app(config_class=None):
                 <a href="/__admin/indexes" style="color:#eee;text-decoration:none">Indexes</a>
                 <a href="/__admin/health" style="color:#eee;text-decoration:none">Health</a>
                 <span style="flex:1"></span>
-                <span>{current_user.username}</span>
+                <span>{safe_username}</span>
                 <a href="/" style="color:#eee;text-decoration:none">View Site</a>
                 <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
             </div>'''
@@ -370,7 +372,7 @@ def create_app(config_class=None):
                 <a href="/__admin/bpmn" style="color:#eee;text-decoration:none">BPMN</a>
                 <a href="/__admin/audit" style="color:#eee;text-decoration:none">Audit</a>
                 <span style="flex:1"></span>
-                <span>{current_user.username}</span>
+                <span>{safe_username}</span>
                 <a href="/" style="color:#eee;text-decoration:none">View Site</a>
                 <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
             </div>'''
@@ -378,7 +380,7 @@ def create_app(config_class=None):
                     bar = f'''<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
                 <a href="/__auth/profile" style="color:#eee;text-decoration:none">Profile</a>
                 <span style="flex:1"></span>
-                <span>{_html.escape(str(current_user.username))}</span>
+                <span>{safe_username}</span>
                 <a href="/" style="color:#eee;text-decoration:none">View Site</a>
                 <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
             </div>'''

@@ -140,3 +140,31 @@ class TestSecureDefaults:
         monkeypatch.delenv('SESSION_COOKIE_SECURE', raising=False)
         monkeypatch.setenv('SECRET_KEY', 'a-strong-test-secret-key-12345')
         assert Config().SESSION_COOKIE_SECURE is True
+
+
+class TestAdminBarEscaping:
+    """S4: a malicious username must never become executable HTML."""
+
+    @pytest.mark.parametrize('role', ['admin', 'developer'])
+    def test_username_is_escaped(self, client, app_context, clean_db, role):
+        import bcrypt
+        from app.models import User
+
+        payload = '<img src=x onerror="alert(1)">'
+        user = User(
+            username=payload,
+            password_hash=bcrypt.hashpw(b'pw', bcrypt.gensalt()).decode(),
+            role=role,
+            is_active=True,
+            is_approved=True,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['_fresh'] = 'true'
+
+        body = client.get('/__admin/modules').get_data(as_text=True)
+        assert payload not in body
+        assert '&lt;img src=x onerror=' in body
