@@ -12,7 +12,8 @@ services:
       - APP_DEBUG=false
       # Required: the app refuses to start with a missing/placeholder key.
       - SECRET_KEY=${SECRET_KEY:?Set a strong SECRET_KEY in .env}
-      - DATABASE_URL=${DATABASE_URL:-sqlite:///instance/data.db}
+      # Flask-SQLAlchemy resolves relative SQLite paths from /app/instance.
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///data.db}
       # LLM settings (optional)
       - LLAMA_CPP_URL=${LLAMA_CPP_URL:-http://llamacpp:8080}
       - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-}

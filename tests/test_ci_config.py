@@ -21,7 +21,7 @@ class TestDependencyPins:
             assert re.match(r'^[A-Za-z0-9_.-]+==[A-Za-z0-9_.-]+$', line), line
 
         names = {line.split('==')[0].lower() for line in lines}
-        assert {'defusedxml', 'gunicorn'} <= names
+        assert {'chardet', 'defusedxml', 'gunicorn', 'requests'} <= names
         assert 'pytest' not in names
 
     def test_dev_and_security_requirements_are_declared(self):
@@ -55,3 +55,8 @@ class TestCiWorkflow:
         assert 'FROM python:3.11-slim' in dockerfile
         assert 'pip install --no-cache-dir -r requirements.txt' in dockerfile
         assert 'CMD ["gunicorn"' in dockerfile
+
+    def test_compose_sqlite_default_uses_flask_instance_path(self):
+        compose = _read('docker-compose.yml')
+        assert 'DATABASE_URL=${DATABASE_URL:-sqlite:///data.db}' in compose
+        assert 'sqlite:///instance/data.db' not in compose
