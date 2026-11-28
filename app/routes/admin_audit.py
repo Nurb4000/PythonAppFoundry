@@ -40,5 +40,6 @@ def list_audit():
         current_action_filter=action_filter,
         limit=limit,
     )
-    from flask import render_template
-    return render_template('admin/base.html', title='Audit Log', content=content)
+    # render_admin() already wraps the page in admin/base.html; wrapping it a
+    # second time produced a nested document (and a second template pass).
+    return content

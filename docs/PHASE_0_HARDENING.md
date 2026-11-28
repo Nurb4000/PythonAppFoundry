@@ -1,0 +1,33 @@
+# Phase 0 Hardening — Progress Log
+
+This is a living checklist for the Phase 0 items from `PythonAppFoundry-review.md`.
+Each row is updated in the same commit that lands the fix, so work can be resumed
+across sessions. Remaining phases are intentionally out of scope.
+
+## Status
+
+| ID | Item | Status | Commit |
+|---|---|---|---|
+| S1 | Eliminate double-render Jinja SSTI in admin views | Done | `fix(critical): eliminate double-render SSTI in admin views` |
+| C1 | Restore `/__api/queries/<id>/run` and `/__api/openapi.json` (undefined names) | Pending | — |
+| F1 | Fix broken dead-letter count in `/__api/metrics` | Pending | — |
+| T1 | Read config per app instance; isolate tests from repo `data.db` | Pending | — |
+| S3 | Fail closed on weak `SECRET_KEY`; remove debug/dev-server defaults | Pending | — |
+| S4 | Escape username in injected admin bar | Pending | — |
+| S6 | Require authentication for group-restricted dynamic routes | Pending | — |
+
+## Verification log
+
+_Updated after each commit with the commands that were run and their results._
+
+| Date | Command | Result |
+|---|---|---|
+| 2026-11-28 | `python -m pytest tests/test_phase0_hardening.py -q` | 3 passed |
+
+## Follow-ups explicitly deferred to Phase 1+
+
+- C2: Alembic baseline, `triggers.hmac_secret` migration, inline fallback, schema parity test.
+- C3: Gunicorn lifecycle and single scheduler owner across workers.
+- C5–C10: Scheduler system jobs, async status/cancellation, atomic rate limits, API-key enforcement.
+- S2: Script isolation out-of-process; S5/S7–S11: upload/email/script HTML sanitization, webhook auth, SSRF, remaining CSRF.
+- F2–F14: True tenancy, bundle fidelity, backups, audit coverage, i18n/a11y, UI wiring.

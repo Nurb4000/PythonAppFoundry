@@ -12,7 +12,7 @@ This module provides common patterns used across admin routes:
 from datetime import datetime as _datetime, timezone as _tz
 from functools import wraps
 
-from flask import abort, current_app, render_template, render_template_string, request, Response
+from flask import abort, current_app, render_template, request, Response
 import csv, io
 
 from app import db
@@ -149,12 +149,22 @@ class AttrProxy:
 
 
 def render_admin(title, content_template, **kwargs):
-    """Render an admin page with the standard layout."""
-    if content_template.endswith('.html'):
-        content = render_template(content_template, **kwargs)
-    else:
-        content = render_template_string(content_template, **kwargs)
-    return render_template('admin/base.html', title=title, content=content)
+    """Render an admin page from a template file with the standard layout.
+
+    ``content_template`` must be a template *name*, never pre-rendered HTML.
+    Passing HTML here would compile it a second time through Flask's global,
+    unsandboxed Jinja environment (see S1 in the Phase 0 review).
+    """
+    if not content_template.endswith('.html'):
+        raise ValueError('render_admin() expects a template filename ending in .html; '
+                         'use render_admin_html() for pre-rendered content')
+    content = render_template(content_template, **kwargs)
+    return render_admin_html(title, content)
+
+
+def render_admin_html(title, html):
+    """Wrap already-rendered HTML in the admin layout without compiling it again."""
+    return render_template('admin/base.html', title=title, content=html)
 
 
 def list_view(model, name_plural, columns, edit_endpoint, new_endpoint, show_view=False, has_module=False):

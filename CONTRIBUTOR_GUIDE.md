@@ -121,9 +121,9 @@ There is no `app/templates/` directory. All HTML is rendered via `render_templat
 
 **Gotcha:** The `_export_csv()` function reads raw model attributes via `getattr()`, not through `AttrProxy`. So exports show raw UTC datetimes and raw cron expressions. The JSON/XLSX/PDF exporters in `app/services/exporters.py` use `_serialize_value()` to convert datetimes to ISO strings.
 
-### `render_admin(title, content_template, **kwargs)`
+### `render_admin(title, content_template, **kwargs)` / `render_admin_html(title, html)`
 
-A two-step render: first renders the content template (inline string) with kwargs, then renders that result into `ADMIN_TEMPLATE`. This means Jinja2 errors can occur in either step, and the error traceback may not clearly indicate which template the problem is in.
+`render_admin()` renders a **template filename** (must end in `.html`) with the supplied kwargs and wraps the result in `admin/base.html` via `render_admin_html()`. Passing pre-rendered HTML to `render_admin()` raises `ValueError`: compiling already-rendered content a second time through Flask's global Jinja environment was an SSTI/RCE vector (see `docs/PHASE_0_HARDENING.md`, S1). Use `render_admin_html()` when a route genuinely has a pre-rendered HTML string.
 
 ### `DynamicModel` Factory
 

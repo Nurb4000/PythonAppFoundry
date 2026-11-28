@@ -1,6 +1,6 @@
 from flask import Blueprint, request, redirect, url_for, render_template, flash, jsonify, Response
 from app.services.csrf import csrf_protect
-from app.services.admin_utils import developer_or_admin_required, render_admin
+from app.services.admin_utils import developer_or_admin_required, render_admin, render_admin_html
 from app.services.exporters import _export_json, _export_xlsx, _export_pdf
 from app import db
 from app.models import Module, QueryReport
@@ -158,7 +158,7 @@ def run_query(id):
         chart_type=q.chart_type if q.chart_type != 'none' else None,
         chart_labels=chart_labels, chart_datasets=chart_datasets,
         chart_title=q.chart_title, q=q)
-    return render_admin('Results: ' + q.name, html)
+    return render_admin_html('Results: ' + q.name, html)
 
 
 @queries_bp.route('/<int:id>/export')
