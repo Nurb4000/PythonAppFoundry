@@ -60,3 +60,7 @@ class TestCiWorkflow:
         compose = _read('docker-compose.yml')
         assert 'DATABASE_URL=${DATABASE_URL:-sqlite:///data.db}' in compose
         assert 'sqlite:///instance/data.db' not in compose
+
+    def test_compose_plain_http_can_keep_session_cookies(self):
+        compose = _read('docker-compose.yml')
+        assert 'SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}' in compose

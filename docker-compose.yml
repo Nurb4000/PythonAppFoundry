@@ -14,6 +14,9 @@ services:
       - SECRET_KEY=${SECRET_KEY:?Set a strong SECRET_KEY in .env}
       # Flask-SQLAlchemy resolves relative SQLite paths from /app/instance.
       - DATABASE_URL=${DATABASE_URL:-sqlite:///data.db}
+      # This compose file publishes plain HTTP. Set SESSION_COOKIE_SECURE=true
+      # when terminating TLS at a reverse proxy.
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-false}
       # LLM settings (optional)
       - LLAMA_CPP_URL=${LLAMA_CPP_URL:-http://llamacpp:8080}
       - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-}
