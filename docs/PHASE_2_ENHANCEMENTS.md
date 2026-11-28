@@ -75,6 +75,16 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` (after P3) | 0 |
 | 2026-11-28 | `python -m pytest tests/test_delivery_guarantees.py -q` (F8 follow-up) | 15 passed |
 | 2026-11-28 | `python -m pytest -q` (F8 follow-up) | 344 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest -q` (after style cleanup `a261b34`) | 345 passed, 0 skipped |
+| 2026-11-28 | `python -m flake8 app tests --count` (after style cleanup) | 0 |
+| 2026-11-28 | Docker/Python 3.11 `compileall -q app tests run.py` | OK |
+| 2026-11-28 | `docker build -t pythonappfoundry:verify-final .` | image built |
+| 2026-11-28 | Container `pip check` + runtime import audit | No broken requirements; 78/78 app modules imported |
+| 2026-11-28 | Docker runtime smoke (fresh SQLite, migrations, setup/login/admin/API, healthcheck) | `healthy`; revision `f8_delivery_guarantees`; 33 tables; auth checks passed |
+| 2026-11-28 | `python -m pytest -q` (final) | 347 passed, 0 skipped, 5 third-party warnings |
+| 2026-11-28 | `python -m flake8 app tests --count` (final) | 0 |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` and CI correctness selection (final) | 0 |
+| 2026-11-28 | `python -m coverage run --source=app -m pytest -q` (final) | app coverage 52%; CI floor 45% |
 
 ## Operational notes
 
@@ -117,8 +127,11 @@ _Updated after each commit with commands and results._
   `requirements-security.txt`, so production installs stay minimal and
   reproducible. CI runs a Python 3.11/3.12/3.13 matrix with `pip check`, a 45%
   coverage floor, blocking correctness lint rules, a Docker build, and
-  report-only Bandit/pip-audit scans. The remaining full-baseline style debt
-  is reported but non-blocking; six F811 shadowing defects were fixed now.
+  report-only Bandit/pip-audit scans. The full flake8 baseline is clean at 120
+  columns via `.flake8`, and all correctness selections return zero findings.
+  Deprecated `Query.get`/`get_or_404`, `get_engine`, `utcnow`, and the legacy
+  Alembic separator were removed; Python 3.11 compatibility is checked with a
+  real `compileall` run because the local suite runs on 3.13.
 - General DB-backed ceilings now apply to `/__api` and `/__admin`, keyed by
   authenticated user or client IP. Defaults are 300/min and 3000/hour for API,
   600/min and 6000/hour for admin; `0` disables a window and
@@ -162,3 +175,12 @@ _Updated after each commit with commands and results._
   carry `lang`/`dir`, a skip link before navigation, a `<main>` landmark, and
   `static/a11y.css` (focus rings, contrast, labels, status roles, reduced
   motion). See `docs/I18N_A11Y.md` for the exact scope and limits.
+- Docker deployment was validated from a rebuilt image, not just a build. That
+  surfaced and fixed four real deployment defects: an f-string split that only
+  Python 3.12+ parsed, a missing `requests` runtime pin, a `chardet` version
+  that `requests` rejected, and Compose defaults that used a doubled
+  `instance/` SQLite path and Secure cookies over plain HTTP. The final
+  container started on an empty SQLite database, applied Alembic to
+  `f8_delivery_guarantees`, created 33 tables, completed setup/login, served
+  admin and API pages, denied anonymous API access, and reached Docker's
+  `healthy` state.

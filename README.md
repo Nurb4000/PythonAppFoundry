@@ -56,10 +56,10 @@ For the most part the database is fed by XML imports. The original plan was to c
 - **Tenant Routing Scaffold (no data isolation)** — Subdomain/path prefix select a display context only. All modules, users, credentials, and data remain global; see `docs/TENANCY_SCOPE.md`.
 - **OpenAPI/Swagger Spec** — Auto-generated OpenAPI 3.0 spec at `/__api/openapi.json` with Swagger UI at `/__api/swagger`.
 - **Module Marketplace** — Share and discover modules via `/__admin/marketplace`. Publish modules with `publish_module()`.
-- **Structured Logging** — JSON-formatted logs with context (module_id, script_id, user_id) via `setup_structured_logging()`.
+- **Structured Logging (opt-in)** — Set `STRUCTURED_LOGGING=true` for JSON logs with context (module_id, script_id, user_id). Disabled by default.
 - **i18n Framework** — English and Spanish catalogs, `?lang=`/session/`Accept-Language` selection, and safe fallback for missing keys. The admin/auth shell is localized; DB-authored module templates remain in their authored language.
 - **Accessibility Baseline** — Skip links, `<main>` landmarks, `lang`/`dir`, visible focus rings, labeled forms, status/alert roles, and reduced-motion support (`docs/I18N_A11Y.md`).
-- **Webhook Retry/Dead Letter** — Failed webhooks are retried up to 3 times with exponential backoff. Failures go to a dead letter queue.
+- **Webhook Reliability** — Token/HMAC auth is required by default. Failed webhooks retry with exponential backoff and land in a replayable dead letter queue; `X-Idempotency-Key` prevents duplicate effects. Script email uses a durable outbox with retries.
 - **Python Syntax Highlighting** — Script editor now has basic keyword/string/comment highlighting via `python-highlight.js`.
 - **Health Check Enhancement** — `/healthz` now verifies database connectivity, scheduler status, and IMAP configuration.
 - **Configuration Validation** — Startup fails closed when `SECRET_KEY` is missing or a known placeholder (local development can opt out with `APP_DEBUG=true`).
@@ -198,7 +198,7 @@ run.py → create_app() (Flask factory)
   ├── app/services/file_upload.py    — Secure file upload handling
   ├── app/services/credential_store.py — Fernet-encrypted credential storage
   ├── app/services/csrf.py           — CSRF token generation and validation
-  ├── app/services/rate_limiter.py   — In-memory rate limiting (auth + webhooks)
+  ├── app/services/rate_limiter.py   — Auth, webhook, per-key, and DB-backed general API/admin limits
   ├── app/services/validation.py     — Input validation (slugs, routes, cron, email)
   ├── app/services/admin_utils.py    — Shared admin patterns (decorators, proxies, exports)
   ├── app/services/backup.py         — Database backup/restore utilities

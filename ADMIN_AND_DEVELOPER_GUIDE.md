@@ -1247,6 +1247,12 @@ PythonAppFoundry can be deployed using Docker and Docker Compose for easy setup 
    - Web UI: `http://localhost:5000/`
    - Health check: `http://localhost:5000/healthz`
 
+The Compose default uses `DATABASE_URL=sqlite:///data.db`, which Flask-SQLAlchemy
+resolves to `/app/instance/data.db` (the mounted `./instance` directory). Alembic
+migrations run automatically on an empty database. Compose sets
+`SESSION_COOKIE_SECURE=false` because it publishes plain HTTP; set it to `true`
+when terminating TLS at a reverse proxy.
+
 ### Using PostgreSQL (Production)
 
 For production deployments, use PostgreSQL instead of SQLite:
