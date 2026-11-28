@@ -172,7 +172,10 @@ def create_app(config_class=None):
         upload = db.session.query(Upload).filter_by(filename=filename).first()
         if not upload:
             abort(404)
-        return send_from_directory(upload_dir, filename)
+        # Never render user uploads as active content in the app's origin.
+        return send_from_directory(
+            upload_dir, filename, as_attachment=True, download_name=filename
+        )
 
     @app.template_filter('attr')
     def jinja_attr(obj, name):

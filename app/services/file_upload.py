@@ -9,19 +9,25 @@ from app.models import Upload
 logger = logging.getLogger(__name__)
 
 # Allowed MIME types for uploads. Extend via ALLOWED_MIME_TYPES env var (comma-separated).
+# Active content is never allowed: uploads are served from the app's own origin,
+# so HTML/SVG/JS/CSS would execute with the victim's session (Phase 1, S5).
 _DEFAULT_ALLOWED_MIMES = {
-    # Images
-    'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
+    # Images (SVG deliberately excluded — it can contain script)
+    'image/png', 'image/jpeg', 'image/gif', 'image/webp',
     # Documents
     'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'text/plain', 'text/csv', 'text/html', 'text/xml',
+    'text/plain', 'text/csv',
     # Archives
     'application/zip', 'application/gzip', 'application/x-tar',
     # Data
     'application/json', 'application/xml',
-    # Code
-    'text/javascript', 'text/css', 'text/x-python',
+}
+
+# Hard denylist: even ALLOWED_MIME_TYPES cannot re-enable these.
+_ACTIVE_MIMES = {
+    'text/html', 'image/svg+xml', 'text/javascript', 'application/javascript',
+    'text/css', 'text/x-python', 'text/xml', 'application/xhtml+xml',
 }
 
 # Extension-to-MIME mapping for cross-validation.
@@ -44,7 +50,7 @@ def _get_allowed_mimes():
     allowed = set(_DEFAULT_ALLOWED_MIMES)
     if env_mimes:
         allowed.update(m.strip().lower() for m in env_mimes.split(',') if m.strip())
-    return allowed
+    return allowed - _ACTIVE_MIMES
 
 
 def _validate_mime_type(file_obj, filename):
@@ -67,12 +73,13 @@ def _validate_mime_type(file_obj, filename):
     # Cross-check: if extension is known, verify MIME matches
     if ext in _EXT_TO_MIME:
         expected_mime = _EXT_TO_MIME[ext]
-        # If browser sent a MIME type, it should match the extension
+        # Reject mismatches rather than trusting the extension: a mismatch is
+        # a strong signal of a disguised payload (Phase 1, S5).
         if claimed_mime and claimed_mime != expected_mime:
-            logger.warning(
-                f'MIME mismatch for "{filename}": claimed={claimed_mime}, expected={expected_mime}'
+            raise ValueError(
+                f'MIME mismatch for "{filename}": claimed={claimed_mime}, '
+                f'expected={expected_mime}'
             )
-        # Use the extension-derived MIME as the authoritative type
         claimed_mime = expected_mime
 
     if not claimed_mime:

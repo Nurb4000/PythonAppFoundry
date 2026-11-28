@@ -1,6 +1,28 @@
 """Tests for file upload hardening (size limits, MIME validation)."""
 import io
+import os
 import pytest
+
+
+class TestUploadServing:
+    """S5: uploads must download, never render as active content."""
+
+    def test_upload_is_served_as_attachment(self, app, app_context):
+        from app import db
+        from app.models import Upload
+
+        filename = 'phase0-sample.txt'
+        with open(os.path.join(app.instance_path, 'uploads', filename), 'w') as f:
+            f.write('hello')
+        db.session.add(Upload(
+            filename=filename, original_name='sample.txt',
+            mime_type='text/plain', size=5,
+        ))
+        db.session.commit()
+
+        resp = app.test_client().get(f'/uploads/{filename}')
+        assert resp.status_code == 200
+        assert 'attachment' in resp.headers['Content-Disposition']
 
 
 class TestMimeTypeValidation:
@@ -35,17 +57,32 @@ class TestMimeTypeValidation:
             _validate_mime_type(fake_file, 'test.xyz')
 
     def test_extension_mime_cross_check(self, app_context):
-        """Extension-derived MIME should override browser-reported MIME."""
+        """A browser MIME that disagrees with the extension is rejected."""
         from app.services.file_upload import _validate_mime_type
         from werkzeug.datastructures import FileStorage
 
-        # Browser claims it's text/plain, but .png extension says image/png
-        fake_file = FileStorage(
-            filename='test.png',
-            content_type='text/plain',
+        fake_file = FileStorage(filename='test.png', content_type='text/plain')
+        with pytest.raises(ValueError, match='MIME mismatch'):
+            _validate_mime_type(fake_file, 'test.png')
+
+        matching = FileStorage(filename='test.png', content_type='image/png')
+        assert _validate_mime_type(matching, 'test.png') == 'image/png'
+
+    def test_active_content_never_allowed(self, app_context, monkeypatch):
+        """HTML/SVG/JS cannot be enabled even via ALLOWED_MIME_TYPES."""
+        from app.services.file_upload import _get_allowed_mimes, _validate_mime_type
+        from werkzeug.datastructures import FileStorage
+
+        monkeypatch.setenv(
+            'ALLOWED_MIME_TYPES', 'text/html,image/svg+xml,text/javascript'
         )
-        mime = _validate_mime_type(fake_file, 'test.png')
-        assert mime == 'image/png'
+        allowed = _get_allowed_mimes()
+        assert 'text/html' not in allowed
+        assert 'image/svg+xml' not in allowed
+
+        fake_file = FileStorage(filename='payload.html', content_type='text/html')
+        with pytest.raises(ValueError, match='not allowed'):
+            _validate_mime_type(fake_file, 'payload.html')
 
     def test_no_extension_rejected(self, app_context):
         """Files with no extension and no MIME type should be rejected."""

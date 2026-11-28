@@ -1,0 +1,36 @@
+# Phase 1 Hardening — Progress Log
+
+Continuation of `docs/PHASE_0_HARDENING.md`. Phase 1 items from the review:
+C2, S2, S7/S8, C3/C5, C7/C8, C9/C10, S5/S9/S11, and S12–S18.
+
+Each item is updated in the same commit that lands it. Out-of-scope (Phase 2):
+F2–F14 product gaps and P3 i18n/a11y work.
+
+## Status
+
+| ID | Item | Status | Commit |
+|---|---|---|---|
+| C2 | Real Alembic baseline; `hmac_secret` migration; remove startup `create_all()`; schema-parity test | Pending | — |
+| S2 | Close script sandbox escape; make trust model explicit | Pending | — |
+| S7 | Require token/HMAC on webhooks; global async concurrency cap | Pending | — |
+| S8 | Block SSRF in script `call_api()` | Pending | — |
+| C3 | Gunicorn lifecycle and single scheduler owner | Pending | — |
+| C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Pending | — |
+| C7/C8 | Async status/cancellation normalization | Pending | — |
+| C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Pending | — |
+| S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
+| S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Pending | — |
+| S11 | Sanitize/escape incoming email HTML | Pending | — |
+| S12–S18 | CSRF, GET state changes, status auth, tracebacks, refine exposure | Pending | — |
+
+## Verification log
+
+_Updated after each commit with commands and results._
+
+| Date | Command | Result |
+|---|---|---|
+| 2026-11-28 | `python -m pytest tests/test_file_upload.py -q` (after S5) | 12 passed |
+
+## Deferred to Phase 2
+
+- F2 tenancy decision; F3 bundle/version fidelity; F4 backup integrity/scheduling; F5 audit coverage; F6 OpenAPI accuracy; F8 delivery guarantees; search/observability/i18n/a11y.
