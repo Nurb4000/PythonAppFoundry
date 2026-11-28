@@ -82,7 +82,10 @@ def restore_version(version_id):
     # Import the snapshot (this will delete current children and recreate them)
     from app.services.bundle import import_module
     try:
-        restored_module = import_module(version.snapshot_xml, update_existing=True, module_id=module.id)
+        restored_module = import_module(
+            version.snapshot_xml, update_existing=True, module_id=module.id,
+            preserve_version=True,
+        )
         
         # Update the module's version to match the restored version
         restored_module.version = version.version_number

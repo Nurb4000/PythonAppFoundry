@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from slugify import slugify
 
 from app import db
-from app.models import Module, Route, Script, Form, ScheduledTask, Trigger, QueryReport, Template, Credential
+from app.models import (Module, Route, Script, Form, ScheduledTask, Trigger,
+                        QueryReport, Template, Credential, Group)
 
 # Setting keys a bundle is never permitted to seed on a fresh instance. Matching
 # is case-insensitive and covers secrets plus access-control / platform flags.
@@ -15,6 +16,63 @@ _SENSITIVE_SETTING_PATTERNS = (
     'registration_disabled', 'registration_require_approval',
     'csrf_enabled', 'session_', 'admin_', 'debug',
 )
+
+# v2 adds module flags/BPMN data, route group restrictions, task/trigger
+# enabled flags, and script descriptions. Older bundles without the
+# ``schema_version`` attribute are still accepted as v1.
+BUNDLE_SCHEMA_VERSION = 2
+
+
+def _bundle_bool(elem, name, default=False):
+    raw = elem.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _bundle_schema_version(root):
+    """Return the bundle schema version, rejecting unsupported future formats."""
+    raw = root.get('schema_version', '1')
+    try:
+        version = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f'Unsupported bundle schema version "{raw}"')
+    if version < 1 or version > BUNDLE_SCHEMA_VERSION:
+        raise ValueError(
+            f'Unsupported bundle schema version {version}; '
+            f'maximum supported is {BUNDLE_SCHEMA_VERSION}'
+        )
+    return version
+
+
+def _group_name_by_id():
+    return {g.id: g.name for g in Group.query.all()}
+
+
+def _import_allowed_groups(route_elem):
+    """Resolve exported group names back to local IDs, failing closed."""
+    name_to_id = {g.name: g.id for g in Group.query.all()}
+    known_ids = set(name_to_id.values())
+    tokens = []
+    groups_elem = route_elem.find('allowed_groups')
+    if groups_elem is not None:
+        for group_elem in groups_elem.findall('group'):
+            name = (group_elem.get('name') or '').strip()
+            gid = (group_elem.get('id') or '').strip()
+            if name:
+                mapped = name_to_id.get(name)
+                # An unresolved name is stored as a non-numeric sentinel that
+                # can never match a user's numeric group ID (S6/F3).
+                tokens.append(str(mapped) if mapped is not None else f'name:{name}')
+            elif gid.isdigit():
+                tokens.append(gid if int(gid) in known_ids else f'id:{gid}')
+    else:
+        # Legacy attribute form: numeric IDs, kept verbatim.
+        for token in (route_elem.get('allowed_groups') or '').split(','):
+            token = token.strip()
+            if token:
+                tokens.append(token)
+    return ','.join(tokens)
 
 
 def _is_sensitive_setting_key(key):
@@ -27,13 +85,25 @@ def _is_sensitive_setting_key(key):
 
 def export_module(module):
     root = ET.Element('module')
+    root.set('schema_version', str(BUNDLE_SCHEMA_VERSION))
     root.set('name', module.name)
     root.set('slug', module.slug)
     root.set('version', module.version)
     root.set('author', module.author)
+    root.set('enabled', str(bool(module.enabled)).lower())
+    root.set('is_system', str(bool(module.is_system)).lower())
 
     desc = ET.SubElement(root, 'description')
     desc.text = module.description
+
+    for tag in ('bpmn_xml', 'bpmn_description'):
+        elem = ET.SubElement(root, tag)
+        elem.text = getattr(module, tag) or ''
+
+    # Group IDs are local to a database, so export names where they resolve.
+    # Orphaned IDs are kept as id:<n> so an import cannot silently open a
+    # previously restricted route; unresolved names become name:<name>.
+    group_names = _group_name_by_id()
 
     routes_elem = ET.SubElement(root, 'routes')
     for route in module.routes:
@@ -46,12 +116,27 @@ def export_module(module):
             r.set('script', route.script.name)
         if route.form:
             r.set('form', route.form.name)
+        allowed_elem = ET.SubElement(r, 'allowed_groups')
+        for raw_id in (route.allowed_groups or '').split(','):
+            token = raw_id.strip()
+            if not token:
+                continue
+            group_elem = ET.SubElement(allowed_elem, 'group')
+            if token.isdigit():
+                name = group_names.get(int(token))
+                if name is not None:
+                    group_elem.set('name', name)
+                else:
+                    group_elem.set('id', token)
+            else:
+                group_elem.set('name', token)
 
     scripts_elem = ET.SubElement(root, 'scripts')
     for script in module.scripts:
         s = ET.SubElement(scripts_elem, 'script')
         s.set('name', script.name)
         s.set('language', script.language)
+        s.set('description', script.description or '')
         s.text = f'\n{script.source_code}\n'
 
     forms_elem = ET.SubElement(root, 'forms')
@@ -75,6 +160,7 @@ def export_module(module):
         t.set('name', task.name)
         t.set('script', task.script.name if task.script else '')
         t.set('schedule', task.cron_expression)
+        t.set('enabled', str(bool(task.enabled)).lower())
 
     triggers_elem = ET.SubElement(root, 'triggers')
     for trigger in module.triggers:
@@ -83,6 +169,8 @@ def export_module(module):
         tg.set('event', trigger.event_type)
         tg.set('table', trigger.target_table)
         tg.set('script', trigger.script.name if trigger.script else '')
+        tg.set('enabled', str(bool(trigger.enabled)).lower())
+        # auth_token/hmac_secret are deliberately never exported (S7).
 
     queries_elem = ET.SubElement(root, 'query_reports')
     for q in module.query_reports:
@@ -118,12 +206,15 @@ def export_module(module):
     return ET.tostring(root, encoding='unicode', xml_declaration=True)
 
 
-def import_module(xml_str, update_existing=False, module_id=None):
+def import_module(xml_str, update_existing=False, module_id=None,
+                  preserve_version=False):
     from app.services.xml_utils import safe_fromstring
     root = safe_fromstring(xml_str)
 
     if root.tag != 'module':
         raise ValueError('Root element must be <module>')
+
+    _bundle_schema_version(root)  # Reject unknown/future bundle formats.
 
     name = root.get('name', 'Untitled')
     new_slug = root.get('slug', slugify(name))
@@ -131,6 +222,7 @@ def import_module(xml_str, update_existing=False, module_id=None):
     author = root.get('author', '')
 
     # Determine existing module to update
+    trigger_secrets = {}
     existing = None
     if module_id:
         existing = db.session.get(Module, module_id)
@@ -141,6 +233,12 @@ def import_module(xml_str, update_existing=False, module_id=None):
 
     if existing:
         if update_existing:
+            # Secrets are never in the bundle; carry them over by trigger name
+            # so a restore does not silently disable webhook authentication.
+            trigger_secrets = {
+                t.name: (t.auth_token, t.hmac_secret)
+                for t in existing.triggers.all()
+            }
             # Explicitly delete related objects to ensure cascade works
             for route in existing.routes.all():
                 db.session.delete(route)
@@ -162,14 +260,23 @@ def import_module(xml_str, update_existing=False, module_id=None):
             module.name = name
             module.slug = new_slug
             module.description = root.findtext('description') or ''
-            # Auto-bump patch version when updating
-            try:
-                parts = module.version.split('.')
-                major, minor, patch = int(parts[0]), int(parts[1]), int(parts[2])
-                module.version = f'{major}.{minor}.{patch + 1}'
-            except (IndexError, ValueError):
+            if preserve_version:
                 module.version = version
+            else:
+                # Auto-bump patch version when updating
+                try:
+                    parts = module.version.split('.')
+                    major, minor, patch = int(parts[0]), int(parts[1]), int(parts[2])
+                    module.version = f'{major}.{minor}.{patch + 1}'
+                except (IndexError, ValueError):
+                    module.version = version
             module.author = author
+            module.enabled = _bundle_bool(root, 'enabled', True)
+            # Only an existing system module can stay a system module. A
+            # bundle must not be able to mint undeletable modules on import.
+            module.is_system = bool(existing.is_system)
+            module.bpmn_xml = root.findtext('bpmn_xml') or ''
+            module.bpmn_description = root.findtext('bpmn_description') or ''
             module.requirements_text = (root.find('requirements').text.strip()
                                         if root.find('requirements') is not None
                                         and root.find('requirements').text else '')
@@ -183,6 +290,11 @@ def import_module(xml_str, update_existing=False, module_id=None):
             description=(root.findtext('description') or ''),
             version=version,
             author=author,
+            enabled=_bundle_bool(root, 'enabled', True),
+            # A fresh import never mints a protected system module.
+            is_system=False,
+            bpmn_xml=root.findtext('bpmn_xml') or '',
+            bpmn_description=root.findtext('bpmn_description') or '',
             requirements_text=(root.find('requirements').text.strip()
                                if root.find('requirements') is not None
                                and root.find('requirements').text else ''),
@@ -199,6 +311,7 @@ def import_module(xml_str, update_existing=False, module_id=None):
                 module_id=module.id,
                 name=s_elem.get('name', 'unnamed'),
                 language=s_elem.get('language', 'python'),
+                description=s_elem.get('description', ''),
                 source_code=(s_elem.text or '').strip(),
             )
             db.session.add(script)
@@ -260,6 +373,7 @@ def import_module(xml_str, update_existing=False, module_id=None):
                 methods=r_elem.get('method', 'GET'),
                 title=r_elem.get('title', ''),
                 auth_required=r_elem.get('auth_required', 'false').lower() == 'true',
+                allowed_groups=_import_allowed_groups(r_elem),
                 script_id=script_map[r_elem.get('script', '')].id
                          if r_elem.get('script') in script_map else None,
                 form_id=form_map[r_elem.get('form', '')].id
@@ -275,6 +389,7 @@ def import_module(xml_str, update_existing=False, module_id=None):
                 module_id=module.id,
                 name=t_elem.get('name', 'unnamed'),
                 cron_expression=t_elem.get('schedule', '0 0 * * *'),
+                enabled=_bundle_bool(t_elem, 'enabled', True),
                 script_id=script_map[t_elem.get('script', '')].id
                          if t_elem.get('script') in script_map else None,
             )
@@ -284,11 +399,17 @@ def import_module(xml_str, update_existing=False, module_id=None):
     triggers_elem = root.find('triggers')
     if triggers_elem is not None:
         for tg_elem in triggers_elem.findall('trigger'):
+            auth_token, hmac_secret = trigger_secrets.get(
+                tg_elem.get('name', 'unnamed'), ('', '')
+            )
             trigger = Trigger(
                 module_id=module.id,
                 name=tg_elem.get('name', 'unnamed'),
                 event_type=tg_elem.get('event', 'on_insert'),
                 target_table=tg_elem.get('table', ''),
+                enabled=_bundle_bool(tg_elem, 'enabled', True),
+                auth_token=auth_token,
+                hmac_secret=hmac_secret,
                 script_id=script_map[tg_elem.get('script', '')].id
                          if tg_elem.get('script') in script_map else None,
             )

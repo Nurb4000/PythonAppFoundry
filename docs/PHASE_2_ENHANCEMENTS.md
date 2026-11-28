@@ -1,0 +1,48 @@
+# Phase 2 Enhancements — Progress Log
+
+Continuation of `docs/PHASE_1_HARDENING.md`. Phase 2 items from the review:
+F3 bundle/version fidelity, F4 backup guarantees, F5 audit coverage,
+F6 OpenAPI accuracy, F7 structured logging, F8 delivery guarantees,
+F10 rate-limit scope, F11–F14 UI/wiring cleanup, T4–T7 CI/test quality,
+F2 tenancy decision, and P3 i18n/a11y.
+
+Each item is updated in the same commit that lands it. Security fixes stay in
+Phase 1; Phase 2 is product/operational quality unless a fidelity gap is
+security-relevant (notably F3 group restrictions).
+
+## Status
+
+| ID | Item | Status | Commit |
+|---|---|---|---|
+| F3 | Bundle schema v2: preserve group restrictions, flags, BPMN, and version fidelity | Done | `feat: preserve module fidelity across bundle and version round-trips` |
+| F4 | Backup manifest/checksums, restore preflight, scheduling/retention | Pending | — |
+| F5 | Audit policy matrix and missing audit events | Pending | — |
+| F6 | OpenAPI generated from live routes and aligned auth | Pending | — |
+| F7 | Wire structured logging or remove the claim | Pending | — |
+| F8 | Webhook idempotency and email outbox | Pending | — |
+| F10 | General per-IP/per-key rate limits | Pending | — |
+| F11–F14 | Audit layout, URL smoke test, nav, file-based templates | Pending | — |
+| T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Pending | — |
+| F2 | Multi-tenancy decision (honest relabel or isolation) | Pending | — |
+| P3 | i18n framework and systematic a11y | Pending | — |
+
+## Verification log
+
+_Updated after each commit with commands and results._
+
+| Date | Command | Result |
+|---|---|---|
+| 2026-11-28 | Baseline `python -m pytest -q` (start of Phase 2) | 270 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest tests/test_bundle.py tests/test_versioning.py -q` (after F3) | 20 passed |
+| 2026-11-28 | `python -m pytest -q` (after F3) | 277 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` | no issues |
+
+## Operational notes
+
+- Bundle schema is versioned. A v2 bundle records module flags/BPMN data,
+  route group restrictions, task/trigger enabled state, and script
+  descriptions. v1 bundles without `schema_version` remain importable with
+  legacy defaults.
+- Group restrictions in bundles are exported as group names where possible.
+  Orphaned IDs are exported as `id:<n>` and unresolved names as `name:<name>`
+  so import fails closed instead of granting unintended access.

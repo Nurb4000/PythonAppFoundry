@@ -44,7 +44,7 @@ class TestVersionRestore:
         _db.session.commit()
 
         # Create second version
-        v2 = create_version(sample_module.id, comment='v2', user_id=1)
+        create_version(sample_module.id, comment='v2', user_id=1)
 
         # Restore to v1
         restore_version(v1.id)
@@ -52,6 +52,32 @@ class TestVersionRestore:
         # Reload from DB
         m = Module.query.get(sample_module.id)
         assert m.name == 'Test Module'  # Original name restored
+
+    def test_restore_preserves_route_group_restrictions(self, app_context,
+                                                        clean_db):
+        """F3: rollback must not silently drop S6 access controls."""
+        from app import db
+        from app.models import Group, Module, Route
+        from app.services.versioning import create_version, restore_version
+
+        group = Group(name='versioned-group')
+        module = Module(name='Versioned', slug='versioned-group-module',
+                        version='1.0.0', author='Test')
+        db.session.add_all([group, module])
+        db.session.flush()
+        route = Route(module_id=module.id, slug='/restricted', methods='GET',
+                      auth_required=True, allowed_groups=str(group.id))
+        db.session.add(route)
+        db.session.commit()
+
+        version = create_version(module.id, comment='with groups')
+        route.allowed_groups = ''
+        db.session.commit()
+
+        restore_version(version.id)
+        db.session.expire_all()
+        restored = db.session.get(Module, module.id).routes.first()
+        assert restored.allowed_groups == str(group.id)
 
 
 class TestVersionDiff:
