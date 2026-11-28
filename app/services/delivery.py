@@ -158,14 +158,28 @@ def flush_email_outbox(limit=50):
     """Deliver due email rows with per-entry claims and exponential backoff.
 
     Returns ``(sent, failed)`` counts. A row that exhausts its retry limit is
-    marked ``exhausted`` rather than retried forever.
+    marked ``exhausted`` rather than retried forever. A worker that dies after
+    claiming a row leaves a ``sending`` lease, which becomes claimable again
+    after ``EMAIL_OUTBOX_CLAIM_TIMEOUT_SECONDS``.
     """
     from app.services.script_runner import _send_smtp_email
 
     now = _now()
     retry_limit = int(current_app.config.get('EMAIL_OUTBOX_RETRY_LIMIT', 5))
+    timeout = int(current_app.config.get('EMAIL_OUTBOX_CLAIM_TIMEOUT_SECONDS', 300))
+    lease_until = now + timedelta(seconds=max(timeout, 1))
+
+    def claimable():
+        return db.or_(
+            EmailOutbox.status.in_(('queued', 'failed')),
+            db.and_(
+                EmailOutbox.status == 'sending',
+                EmailOutbox.next_attempt_at <= now,
+            ),
+        )
+
     candidates = EmailOutbox.query.filter(
-        EmailOutbox.status.in_(('queued', 'failed')),
+        claimable(),
         db.or_(
             EmailOutbox.next_attempt_at.is_(None),
             EmailOutbox.next_attempt_at <= now,
@@ -176,8 +190,11 @@ def flush_email_outbox(limit=50):
     for entry in candidates:
         claimed = EmailOutbox.query.filter(
             EmailOutbox.id == entry.id,
-            EmailOutbox.status.in_(('queued', 'failed')),
-        ).update({'status': 'sending'}, synchronize_session=False)
+            claimable(),
+        ).update(
+            {'status': 'sending', 'next_attempt_at': lease_until},
+            synchronize_session=False,
+        )
         if not claimed:
             continue
         db.session.commit()
@@ -187,6 +204,7 @@ def flush_email_outbox(limit=50):
                 entry.to_address, entry.subject, entry.body, entry.html
             )
             entry.status = 'sent'
+            entry.next_attempt_at = None
             entry.sent_at = _now()
             entry.last_error = None
             sent += 1
@@ -195,6 +213,7 @@ def flush_email_outbox(limit=50):
             entry.last_error = str(exc)[:1000]
             if entry.attempts >= retry_limit:
                 entry.status = 'exhausted'
+                entry.next_attempt_at = None
             else:
                 entry.status = 'failed'
                 backoff = min(3600, 60 * (2 ** min(entry.attempts, 6)))

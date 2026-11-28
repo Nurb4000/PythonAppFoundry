@@ -73,6 +73,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after P3) | 343 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after P3) | no issues |
 | 2026-11-28 | `python -m flake8 app/ tests/ --select=F821,F822,F823,F811,F812,F813,F814,F631,F632,F633,F701,F702,F704,F706,F707,F721,F722 --count` (after P3) | 0 |
+| 2026-11-28 | `python -m pytest tests/test_delivery_guarantees.py -q` (F8 follow-up) | 15 passed |
+| 2026-11-28 | `python -m pytest -q` (F8 follow-up) | 344 passed, 1 skipped |
 
 ## Operational notes
 
@@ -136,7 +138,9 @@ _Updated after each commit with commands and results._
   key. Email from scripts now enters a durable `email_outbox` table instead of
   blocking the request on SMTP; `_delivery_maintenance` flushes due rows every
   minute with exponential backoff up to `EMAIL_OUTBOX_RETRY_LIMIT` (default 5),
-  then marks them `exhausted`. The SMTP settings test still sends immediately.
+  then marks them `exhausted`. Claims use a lease so a worker that dies after
+  claiming a row is retried after `EMAIL_OUTBOX_CLAIM_TIMEOUT_SECONDS`
+  (default 300). The SMTP settings test still sends immediately.
   `EMAIL_OUTBOX_ENABLED=false` restores inline sends. Dead-letter rows now
   store a bounded JSON payload snapshot, so replay uses the original trigger
   context instead of empty globals; claims are atomic and stale `retrying`

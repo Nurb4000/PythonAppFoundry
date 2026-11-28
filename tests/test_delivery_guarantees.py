@@ -189,6 +189,34 @@ class TestEmailOutbox:
         assert delivered == ['a@example.com', 'b@example.com']
         assert [row.status for row in EmailOutbox.query.all()] == ['sent', 'sent']
 
+    def test_stale_sending_lease_is_reclaimed(self, app, app_context, monkeypatch):
+        from app.services import script_runner
+        from app.services.delivery import flush_email_outbox
+
+        delivered = []
+        monkeypatch.setattr(
+            script_runner, '_send_smtp_email',
+            lambda to, subject, body, html=False: delivered.append(to),
+        )
+        stale = EmailOutbox(
+            to_address='stale@example.com', subject='S', body='B',
+            status='sending', next_attempt_at=_past(seconds=30),
+        )
+        fresh = EmailOutbox(
+            to_address='fresh@example.com', subject='S', body='B',
+            status='sending',
+            next_attempt_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        db.session.add_all([stale, fresh])
+        db.session.commit()
+
+        assert flush_email_outbox() == (1, 0)
+        assert delivered == ['stale@example.com']
+        db.session.refresh(stale)
+        db.session.refresh(fresh)
+        assert stale.status == 'sent'
+        assert fresh.status == 'sending'
+
     def test_flush_applies_backoff_and_retry_limit(self, app, app_context, monkeypatch):
         from app.services import script_runner
         from app.services.delivery import enqueue_email, flush_email_outbox

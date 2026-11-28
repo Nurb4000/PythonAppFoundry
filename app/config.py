@@ -131,6 +131,9 @@ class Config:
         self.EMAIL_OUTBOX_RETRY_LIMIT = int(
             os.environ.get('EMAIL_OUTBOX_RETRY_LIMIT', '5')
         )
+        self.EMAIL_OUTBOX_CLAIM_TIMEOUT_SECONDS = int(
+            os.environ.get('EMAIL_OUTBOX_CLAIM_TIMEOUT_SECONDS', '300')
+        )
         self.DLQ_MAX_RETRIES = int(os.environ.get('DLQ_MAX_RETRIES', '5'))
         self.DLQ_RETRY_CLAIM_TIMEOUT_SECONDS = int(
             os.environ.get('DLQ_RETRY_CLAIM_TIMEOUT_SECONDS', '300')
