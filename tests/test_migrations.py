@@ -87,3 +87,55 @@ class TestMigrationFramework:
         inspector = sa_inspect(_db.get_engine())
         # Should not raise
         _apply_inline_migrations(inspector)
+
+    def test_hmac_secret_migration_exists(self):
+        assert os.path.isfile('migrations/versions/008_add_trigger_hmac.py')
+
+    def test_fresh_upgrade_matches_model_metadata(self, tmp_path):
+        """Empty DB -> flask db upgrade must produce every model column."""
+        from flask import Flask
+        from flask_migrate import Migrate, upgrade
+        from sqlalchemy import inspect as sa_inspect
+        from app import db as _db
+        import app.models  # noqa: F401  (register metadata)
+
+        app = Flask(__name__)
+        app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{tmp_path / "fresh.db"}'
+        _db.init_app(app)
+        Migrate(app, _db)
+
+        with app.app_context():
+            upgrade(directory='migrations')
+            inspector = sa_inspect(_db.get_engine())
+            actual_tables = set(inspector.get_table_names())
+            assert 'alembic_version' in actual_tables
+
+            for name, table in _db.metadata.tables.items():
+                assert name in actual_tables, f'missing table {name}'
+                actual_cols = {c['name'] for c in inspector.get_columns(name)}
+                expected_cols = {c.name for c in table.columns}
+                assert expected_cols <= actual_cols, (
+                    f'{name} missing {expected_cols - actual_cols}'
+                )
+
+    def test_legacy_database_is_stamped_at_head(self, tmp_path, monkeypatch):
+        """Untracked legacy DBs get inline upgrades and a head stamp once."""
+        from flask import Flask
+        from sqlalchemy import text
+        from app import create_app, db as _db
+        import app.models  # noqa: F401
+
+        db_file = tmp_path / 'legacy.db'
+        bare = Flask(__name__)
+        bare.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{db_file}'
+        _db.init_app(bare)
+        with bare.app_context():
+            _db.create_all()
+
+        monkeypatch.setenv('DATABASE_URL', f'sqlite:///{db_file}')
+        app = create_app()
+        with app.app_context():
+            version = _db.session.execute(
+                text('SELECT version_num FROM alembic_version')
+            ).scalar()
+            assert version == 'add_trigger_hmac'

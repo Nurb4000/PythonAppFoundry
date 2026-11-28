@@ -10,7 +10,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 
 | ID | Item | Status | Commit |
 |---|---|---|---|
-| C2 | Real Alembic baseline; `hmac_secret` migration; remove startup `create_all()`; schema-parity test | Pending | — |
+| C2 | Real Alembic baseline; `hmac_secret` migration; remove startup `create_all()`; schema-parity test | Done | `fix: own schema with Alembic from empty databases` |
 | S2 | Close script sandbox escape; make trust model explicit | Done | `fix(security): validate script AST before execution` |
 | S7 | Require token/HMAC on webhooks; global async concurrency cap | Pending | — |
 | S8 | Block SSRF in script `call_api()` | Done | `fix(security): block SSRF in script call_api()` |
@@ -41,6 +41,8 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after C5/C6) | 243 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after C3) | 24 passed |
 | 2026-11-28 | `python -m pytest -q` (after C3) | 246 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest tests/test_migrations.py -q` (after C2) | 14 passed |
+| 2026-11-28 | `python -m pytest -q` (after C2) | 249 passed, 1 skipped |
 
 ## Operational notes
 
@@ -51,7 +53,14 @@ _Updated after each commit with commands and results._
   workers retry every 30s if the leader dies. This is a single-host lock —
   multi-host deployments should run a dedicated scheduler service instead.
 - Prometheus metrics remain per-worker. Aggregate across workers externally.
-- Run `flask db upgrade` once before starting workers (see C2 below).
+- Startup schema is owned by Alembic: a fresh database is migrated from the
+  real `001_initial` baseline (no more `db.create_all()`), and a legacy
+  untracked database is upgraded inline and stamped at head once. Startup
+  migrations are serialised with `<instance>/migration.lock`. Set
+  `PAF_SKIP_STARTUP_MIGRATIONS=true` when migrations are run externally.
+- For an existing untracked SQLite database, run
+  `python scripts/repair_legacy_db.py sqlite:///instance/data.db` (it writes a
+  `.bak` first) or simply start the app once, which performs the same repair.
 
 
 ## Deferred to Phase 2

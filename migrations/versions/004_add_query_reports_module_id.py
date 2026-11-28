@@ -16,9 +16,16 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column('query_reports', sa.Column('module_id', sa.Integer(),
-                sa.ForeignKey('modules.id')))
+    # Batch mode recreates the table on SQLite so the FK can be added
+    # without an unsupported ALTER CONSTRAINT (Phase 1, C2).
+    with op.batch_alter_table('query_reports') as batch_op:
+        batch_op.add_column(sa.Column('module_id', sa.Integer()))
+        batch_op.create_foreign_key(
+            'fk_query_reports_module_id', 'modules', ['module_id'], ['id']
+        )
 
 
 def downgrade():
-    op.drop_column('query_reports', 'module_id')
+    with op.batch_alter_table('query_reports') as batch_op:
+        batch_op.drop_constraint('fk_query_reports_module_id', type_='foreignkey')
+        batch_op.drop_column('module_id')

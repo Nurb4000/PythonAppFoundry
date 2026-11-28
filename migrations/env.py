@@ -20,8 +20,18 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
+from flask import current_app
 from app import db
 target_metadata = db.metadata
+
+# Never trust the static URL in alembic.ini: Flask-Migrate must operate on
+# the database configured for the running app (Phase 1, C2).
+config.set_main_option(
+    'sqlalchemy.url',
+    current_app.extensions['migrate'].db.engine.url.render_as_string(
+        hide_password=False
+    ),
+)
 
 
 def run_migrations_offline():

@@ -1,4 +1,5 @@
 import atexit
+import logging
 import os
 from flask import Flask, request, send_from_directory, abort
 from flask_sqlalchemy import SQLAlchemy
@@ -10,6 +11,8 @@ from app.config import Config
 db = SQLAlchemy()
 login_manager = LoginManager()
 migrate = Migrate()
+
+logger = logging.getLogger(__name__)
 
 
 def _apply_inline_migrations(inspector):
@@ -47,6 +50,119 @@ def _apply_inline_migrations(inspector):
                     {'mid': sys_mod.id}
                 )
                 db.session.commit()
+
+    # 005: per-key rate limits
+    if 'api_keys' in table_names:
+        key_cols = {c['name'] for c in inspector.get_columns('api_keys')}
+        if 'max_requests_per_minute' not in key_cols:
+            db.session.execute(text(
+                'ALTER TABLE api_keys ADD COLUMN max_requests_per_minute INTEGER DEFAULT 60'
+            ))
+            db.session.commit()
+        if 'max_requests_per_hour' not in key_cols:
+            db.session.execute(text(
+                'ALTER TABLE api_keys ADD COLUMN max_requests_per_hour INTEGER DEFAULT 1000'
+            ))
+            db.session.commit()
+
+    if 'triggers' in table_names:
+        trigger_cols = {c['name'] for c in inspector.get_columns('triggers')}
+        if 'hmac_secret' not in trigger_cols:
+            db.session.execute(text('ALTER TABLE triggers ADD COLUMN hmac_secret VARCHAR(64)'))
+            db.session.commit()
+
+    # 006 / 007: tables introduced by later revisions
+    db.session.execute(text('''
+        CREATE TABLE IF NOT EXISTS api_logs (
+            id INTEGER PRIMARY KEY,
+            created_at DATETIME,
+            method VARCHAR(10) NOT NULL,
+            path VARCHAR(500) NOT NULL,
+            status_code INTEGER NOT NULL,
+            duration_ms INTEGER,
+            client_ip VARCHAR(100),
+            user_agent VARCHAR(500),
+            api_key_id INTEGER REFERENCES api_keys(id),
+            request_body TEXT,
+            response_summary TEXT
+        )
+    '''))
+    db.session.execute(text(
+        'CREATE INDEX IF NOT EXISTS ix_api_logs_created_at ON api_logs (created_at)'
+    ))
+    db.session.execute(text('''
+        CREATE TABLE IF NOT EXISTS oauth_providers (
+            id INTEGER PRIMARY KEY,
+            provider_id VARCHAR(50) NOT NULL UNIQUE,
+            display_name VARCHAR(100),
+            client_id VARCHAR(200),
+            client_secret VARCHAR(500),
+            authorize_url VARCHAR(500),
+            token_url VARCHAR(500),
+            userinfo_url VARCHAR(500),
+            scopes VARCHAR(500),
+            enabled BOOLEAN,
+            created_at DATETIME
+        )
+    '''))
+    db.session.execute(text('''
+        CREATE TABLE IF NOT EXISTS oauth_tokens (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            provider_id VARCHAR(50) NOT NULL,
+            external_user_id VARCHAR(200) NOT NULL,
+            access_token TEXT,
+            refresh_token TEXT,
+            token_type VARCHAR(50),
+            expires_at DATETIME,
+            created_at DATETIME,
+            CONSTRAINT uq_provider_external_user UNIQUE (provider_id, external_user_id)
+        )
+    '''))
+    db.session.commit()
+
+
+def _prepare_database(app):
+    """Initialise schema through Alembic exactly once before services start.
+
+    New databases are migrated from the baseline; legacy untracked databases
+    receive the inline upgrades and are stamped at head so the same migrations
+    are never applied twice. A cross-process lock prevents workers from racing
+    during startup (Phase 1, C2/C3).
+    """
+    if os.environ.get('PAF_SKIP_STARTUP_MIGRATIONS', '').lower() in ('1', 'true', 'yes'):
+        return
+
+    import time
+    from sqlalchemy import inspect as sa_inspect
+    from flask_migrate import upgrade as alembic_upgrade, stamp as alembic_stamp
+    from app.services.process_lock import try_lock, release_lock
+
+    handle = None
+    for _ in range(60):
+        handle = try_lock(os.path.join(app.instance_path, 'migration.lock'))
+        if handle is not None:
+            break
+        time.sleep(0.5)
+    if handle is None:
+        logger.warning('Another process holds the migration lock; skipping startup migration')
+        return
+
+    try:
+        inspector = sa_inspect(db.get_engine())
+        tables = set(inspector.get_table_names())
+        if not tables or 'alembic_version' in tables:
+            alembic_upgrade(directory='migrations')
+            logger.info('Alembic migrations applied at startup')
+        else:
+            _apply_inline_migrations(inspector)
+            alembic_stamp(directory='migrations', revision='head')
+            logger.info('Legacy database stamped at Alembic head')
+    except Exception:
+        logger.exception('Database migration failed at startup')
+        raise
+    finally:
+        release_lock(handle)
 
 
 def create_app(config_class=None):
@@ -398,29 +514,11 @@ def create_app(config_class=None):
         return response
 
     with app.app_context():
-        db.create_all()
+        # Schema is owned by Alembic only. Never call db.create_all() here:
+        # it hides missing migrations and produces divergent schemas (C2).
+        _prepare_database(app)
 
-        # Apply Alembic migrations if the alembic_version table exists.
-        # For databases created before migrations were introduced, fall back
-        # to inline ALTER TABLE statements (kept for backwards compatibility).
-        from sqlalchemy import inspect as sa_inspect, text
-        engine = db.get_engine()
-        inspector = sa_inspect(engine)
-        table_names = inspector.get_table_names()
-
-        if 'alembic_version' in table_names:
-            # Alembic is tracking this database — apply pending migrations.
-            try:
-                from flask_migrate import upgrade as _alembic_upgrade
-                _alembic_upgrade(directory='migrations')
-                logger.info('Alembic migrations applied')
-            except Exception as e:
-                logger.warning(f'Alembic migration failed (continuing with inline fallback): {e}')
-                _apply_inline_migrations(inspector)
-        else:
-            # Legacy database without Alembic — apply inline migrations.
-            _apply_inline_migrations(inspector)
-
+        from sqlalchemy import text
         from app.models import Route
         from app.services.scheduler import init_scheduler
         from app.services.credential_store import init_credential_store
