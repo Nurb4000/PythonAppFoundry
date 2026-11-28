@@ -22,7 +22,7 @@ security-relevant (notably F3 group restrictions).
 | F8 | Webhook idempotency and email outbox | Pending | — |
 | F10 | General per-IP/per-key rate limits | Pending | — |
 | F11/F14 | Audit layout and file-based admin templates | Done (pre-existing) | `fix(critical): eliminate double-render SSTI in admin views` |
-| F12/F13 | URL smoke test and unified nav | Pending | — |
+| F12/F13 | URL smoke test and unified nav | Done | `feat: validate template routes and unify admin navigation` |
 | T4–T7 | Ruff/lint baseline, dependency pinning, CI matrix, coverage floor | Pending | — |
 | F2 | Multi-tenancy decision (honest relabel or isolation) | Pending | — |
 | P3 | i18n framework and systematic a11y | Pending | — |
@@ -43,6 +43,9 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest tests/test_structured_logging.py -q` (after F7) | 4 passed |
 | 2026-11-28 | `python -m pytest -q` (after F7) | 286 passed, 1 skipped |
 | 2026-11-28 | `python -m flake8 app tests --select=F821` (after F7) | no issues |
+| 2026-11-28 | `python -m pytest tests/test_url_smoke.py -q` (after F12/F13) | 2 passed |
+| 2026-11-28 | `python -m pytest -q` (after F12/F13) | 288 passed, 1 skipped |
+| 2026-11-28 | `python -m flake8 app tests --select=F821` (after F12/F13) | no issues |
 
 ## Operational notes
 
@@ -62,3 +65,9 @@ _Updated after each commit with commands and results._
   `<instance>/logs/platform.log`. It is off by default so local/test output
   stays readable. `log_execution()` and `log_webhook()` add structured context
   without overwriting reserved `LogRecord` fields.
+- A smoke test scans every template's `url_for()` targets against the live URL
+  map. The unused `admin/modules_list.html` was removed because it referenced
+  four endpoints that no longer exist. The role-aware admin bar now comes from
+  `admin/_nav.html` with `url_for()` links, adds Backups/API Keys/API Logs/OAuth
+  and a search box for admins, and relies on Jinja escaping for the username
+  and site name.

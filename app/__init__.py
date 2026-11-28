@@ -1,7 +1,7 @@
 import atexit
 import logging
 import os
-from flask import Flask, request, send_from_directory, abort
+from flask import Flask, request, send_from_directory, abort, render_template
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, current_user
 from flask_migrate import Migrate
@@ -428,87 +428,29 @@ def create_app(config_class=None):
                 return response
             import html as _html
             from app.models import Setting
-            site_name = Setting.get('site_name', '')
+            site_name = str(Setting.get('site_name', ''))
             # Escape user-controlled values before splicing into HTML to prevent
-            # stored XSS via a malicious site_name or username.
-            site_name = _html.escape(str(site_name))
+            # stored XSS via a malicious site_name or username. The nav template
+            # receives the raw value and relies on Jinja autoescaping.
+            safe_site_name = _html.escape(site_name)
             body = response.get_data(as_text=True)
 
-            if site_name:
+            if safe_site_name:
                 if '<title>' in body:
-                    body = body.replace('<title>', f'<title>{site_name} — ')
+                    body = body.replace('<title>', f'<title>{safe_site_name} — ')
                 elif '<head>' in body:
-                    body = body.replace('<head>', f'<head><title>{site_name}</title>')
+                    body = body.replace('<head>', f'<head><title>{safe_site_name}</title>')
 
             if (current_user.is_authenticated
                     and not request.path.startswith('/__api')
                     and not request.path.startswith('/__auth')):
                 site_tag = f'{site_name} — ' if site_name else ''
-                # Escape once for all role branches (S4: stored XSS via username).
-                safe_username = _html.escape(str(current_user.username))
-                if current_user.role == 'admin':
-                    bar = f'''<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
-                <span style="font-weight:600;color:#e94560">{site_tag}Admin</span>
-                <a href="/__admin/dashboard" style="color:#eee;text-decoration:none">Dashboard</a>
-                <a href="/__admin/modules" style="color:#eee;text-decoration:none">Modules</a>
-                <a href="/__admin/routes" style="color:#eee;text-decoration:none">Routes</a>
-                <a href="/__admin/scripts" style="color:#eee;text-decoration:none">Scripts</a>
-                <a href="/__admin/forms" style="color:#eee;text-decoration:none">Forms</a>
-                <a href="/__admin/templates" style="color:#eee;text-decoration:none">Templates</a>
-                <a href="/__admin/tasks" style="color:#eee;text-decoration:none">Tasks</a>
-                <a href="/__admin/triggers" style="color:#eee;text-decoration:none">Triggers</a>
-                <a href="/__admin/users" style="color:#eee;text-decoration:none">Users</a>
-                <a href="/__admin/groups" style="color:#eee;text-decoration:none">Groups</a>
-                <a href="/__admin/data" style="color:#eee;text-decoration:none">Data</a>
-                <a href="/__admin/queries" style="color:#eee;text-decoration:none">Queries</a>
-                <a href="/__admin/credentials" style="color:#eee;text-decoration:none">Credentials</a>
-                <a href="/__admin/incoming-emails" style="color:#eee;text-decoration:none">Incoming</a>
-                <a href="/__admin/packages" style="color:#eee;text-decoration:none">Packages</a>
-                <a href="/__admin/uploads" style="color:#eee;text-decoration:none">Uploads</a>
-                <a href="/__admin/chat" style="color:#eee;text-decoration:none">AI Designer</a>
-                <a href="/__admin/bpmn" style="color:#eee;text-decoration:none">BPMN</a>
-                <a href="/__admin/dashboard/integration-health" style="color:#eee;text-decoration:none">Integrations</a>
-                <a href="/__admin/settings" style="color:#eee;text-decoration:none">Settings</a>
-                <a href="/__admin/audit" style="color:#eee;text-decoration:none">Audit</a>
-                <a href="/__admin/db-migration" style="color:#eee;text-decoration:none">DB Migration</a>
-                <a href="/__admin/search" style="color:#eee;text-decoration:none">Search</a>
-                <a href="/__admin/indexes" style="color:#eee;text-decoration:none">Indexes</a>
-                <a href="/__admin/health" style="color:#eee;text-decoration:none">Health</a>
-                <span style="flex:1"></span>
-                <span>{safe_username}</span>
-                <a href="/" style="color:#eee;text-decoration:none">View Site</a>
-                <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
-            </div>'''
-                elif current_user.role == 'developer':
-                    bar = f'''<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
-                <span style="font-weight:600;color:#e94560">{site_tag}Dev</span>
-                <a href="/__admin/dashboard" style="color:#eee;text-decoration:none">Dashboard</a>
-                <a href="/__admin/modules" style="color:#eee;text-decoration:none">Modules</a>
-                <a href="/__admin/routes" style="color:#eee;text-decoration:none">Routes</a>
-                <a href="/__admin/scripts" style="color:#eee;text-decoration:none">Scripts</a>
-                <a href="/__admin/forms" style="color:#eee;text-decoration:none">Forms</a>
-                <a href="/__admin/templates" style="color:#eee;text-decoration:none">Templates</a>
-                <a href="/__admin/queries" style="color:#eee;text-decoration:none">Queries</a>
-                <a href="/__admin/credentials" style="color:#eee;text-decoration:none">Credentials</a>
-                <a href="/__admin/incoming-emails" style="color:#eee;text-decoration:none">Incoming</a>
-                <a href="/__admin/packages" style="color:#eee;text-decoration:none">Packages</a>
-                <a href="/__admin/uploads" style="color:#eee;text-decoration:none">Uploads</a>
-                <a href="/__admin/chat" style="color:#eee;text-decoration:none">AI Designer</a>
-                <a href="/__admin/bpmn" style="color:#eee;text-decoration:none">BPMN</a>
-                <a href="/__admin/audit" style="color:#eee;text-decoration:none">Audit</a>
-                <span style="flex:1"></span>
-                <span>{safe_username}</span>
-                <a href="/" style="color:#eee;text-decoration:none">View Site</a>
-                <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
-            </div>'''
-                else:
-                    bar = f'''<div id="admin-bar" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#1a1a2e;color:#eee;padding:6px 16px;font:13px system-ui;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:2px solid #e94560">
-                <a href="/__auth/profile" style="color:#eee;text-decoration:none">Profile</a>
-                <span style="flex:1"></span>
-                <span>{safe_username}</span>
-                <a href="/" style="color:#eee;text-decoration:none">View Site</a>
-                <a href="/__auth/logout" style="color:#e94560;text-decoration:none">Logout</a>
-            </div>'''
+                bar = render_template(
+                    'admin/_nav.html',
+                    site_tag=site_tag,
+                    username=current_user.username,
+                    role=current_user.role,
+                )
                 if '<body>' in body:
                     body = body.replace('<body>', f'<body style="padding-top:38px">{bar}', 1)
                 else:
