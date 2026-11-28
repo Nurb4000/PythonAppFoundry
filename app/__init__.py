@@ -1,3 +1,4 @@
+import atexit
 import os
 from flask import Flask, request, send_from_directory, abort
 from flask_sqlalchemy import SQLAlchemy
@@ -517,5 +518,13 @@ def create_app(config_class=None):
             )
             db.session.add(sys_mod)
             db.session.commit()
+
+    # Each process cleans up only the AppState it created. Under Gunicorn
+    # preload is disabled, so there is no inherited state to shut down from
+    # the master (Phase 1, C3).
+    if not app.config.get('_shutdown_registered'):
+        from app.services.app_state import shutdown_state
+        atexit.register(shutdown_state, app)
+        app.config['_shutdown_registered'] = True
 
     return app

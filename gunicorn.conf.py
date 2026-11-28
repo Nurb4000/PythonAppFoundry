@@ -22,9 +22,10 @@ backlog = 2048
 # Auto-scale: (2 × CPUs) + 1, capped at 16.  Override with --workers N.
 _cpu_count = multiprocessing.cpu_count()
 workers = min(max(2, (2 * _cpu_count) + 1), 16)
-worker_class = 'sync'  # Flask is synchronous; switch to 'gevent' for async
-worker_connections = 1000
-threads = max(2, _cpu_count)  # Threaded workers for better concurrency
+# gthread honours `threads`; `worker_connections` was ignored by the old
+# `sync` worker class and has been removed to avoid a misleading config.
+worker_class = 'gthread'
+threads = max(2, _cpu_count)
 timeout = 120  # Script execution timeout (must exceed script_timeout setting)
 graceful_timeout = 30
 keepalive = 2
@@ -41,32 +42,30 @@ access_log_format = (
 # ── Worker tmp dir (for preload) ─────────────────────────────────────────────
 tmp_upload_dir = '/tmp/paf-gunicorn'
 
-# ── Preload app (shared memory, faster startup) ──────────────────────────────
-preload_app = True
+# ── App lifecycle (Phase 1, C3) ──────────────────────────────────────────────
+# Do NOT preload: create_app() starts stateful services (scheduler leader
+# election, credential store, thread pool, metrics). A preloaded master would
+# fork stale DB connections and AppState into every worker. Each worker now
+# imports run:app for itself; the scheduler is owned by exactly one elected
+# worker via a file lock in the instance directory.
+preload_app = False
 
 # ── Max requests per worker (memory leak mitigation) ─────────────────────────
 max_requests = 1000
 max_requests_jitter = 50  # Stagger restarts
 
 
-# ── Graceful shutdown hook ───────────────────────────────────────────────────
+# ── Lifecycle hooks ──────────────────────────────────────────────────────────
+# No hook calls create_app(): the served app is the one imported by the worker.
+# Per-worker AppState cleanup is registered with atexit inside create_app().
 def on_exit(server):
-    """Called when the master process exits. Shut down AppState resources."""
-    from app import create_app
-    app = create_app()
-    try:
-        from app.services.app_state import shutdown_state
-        shutdown_state(app)
-    except Exception as e:
-        logger = server.log.error_log
-        logger.warning(f'AppState shutdown hook: {e}')
+    """Master exit hook — logging only; workers clean up their own state."""
+    server.log.info('Master exiting; workers have shut down their AppState')
 
 
 def post_fork(server, worker):
-    """Called after a worker forks. Initialize per-worker AppState."""
-    from app import create_app
-    app = create_app()
-    server.log.info(f'Worker {worker.pid} initialized AppState')
+    """Log worker startup; its app is created by the normal WSGI import."""
+    server.log.info(f'Worker {worker.pid} started with its own AppState')
 
 
 def pre_exec(server):

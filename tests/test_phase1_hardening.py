@@ -342,3 +342,51 @@ class TestSchedulerLifecycle:
         component = resp.get_json()['components']['scheduler']
         assert component['status'] == 'ok'
         assert component['jobs'] == len(sched.get_jobs())
+
+
+class TestSchedulerLeaderElection:
+    """C3: only one Gunicorn worker owns the scheduler."""
+
+    def test_process_lock_is_exclusive(self, tmp_path):
+        from app.services.process_lock import try_lock, release_lock
+
+        path = str(tmp_path / 'scheduler.lock')
+        first = try_lock(path)
+        assert first is not None
+        assert try_lock(path) is None
+        release_lock(first)
+        second = try_lock(path)
+        assert second is not None
+        release_lock(second)
+
+    def test_only_leader_starts_scheduler(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        from app.services import scheduler as sched_module
+        from app.services.app_state import AppState
+        from app.services.process_lock import release_lock
+
+        app = SimpleNamespace(instance_path=str(tmp_path))
+        started = []
+        monkeypatch.setattr(
+            sched_module, '_start_scheduler',
+            lambda a, state: started.append(state),
+        )
+        leader = AppState()
+        follower = AppState()
+        assert sched_module._try_become_scheduler(app, leader, monitor=False) is True
+        assert sched_module._try_become_scheduler(app, follower, monitor=False) is False
+        assert started == [leader]
+
+        release_lock(leader.scheduler_lock)
+        leader.scheduler_lock = None
+        assert sched_module._try_become_scheduler(app, follower, monitor=False) is True
+        assert started == [leader, follower]
+        release_lock(follower.scheduler_lock)
+
+    def test_gunicorn_does_not_preload_app(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        namespace = {}
+        exec((root / 'gunicorn.conf.py').read_text(), namespace)
+        assert namespace['preload_app'] is False

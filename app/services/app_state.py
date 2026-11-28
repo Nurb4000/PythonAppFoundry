@@ -21,9 +21,10 @@ class AppState:
 
     def __init__(self):
         self._lock = threading.Lock()
-        # Scheduler
+        # Scheduler (only the elected leader owns a non-None scheduler/lock)
         self.scheduler = None
         self.scheduler_app = None
+        self.scheduler_lock = None
         self.last_run_guard = {}
         # Async executor
         self.pool = None
@@ -77,6 +78,10 @@ class AppState:
             except Exception as e:
                 logger.warning(f'Scheduler shutdown error: {e}')
             self.scheduler = None
+        if self.scheduler_lock is not None:
+            from app.services.process_lock import release_lock
+            release_lock(self.scheduler_lock)
+            self.scheduler_lock = None
 
 
 def get_state(app=None):

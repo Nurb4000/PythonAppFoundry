@@ -14,7 +14,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | S2 | Close script sandbox escape; make trust model explicit | Done | `fix(security): validate script AST before execution` |
 | S7 | Require token/HMAC on webhooks; global async concurrency cap | Pending | — |
 | S8 | Block SSRF in script `call_api()` | Done | `fix(security): block SSRF in script call_api()` |
-| C3 | Gunicorn lifecycle and single scheduler owner | Pending | — |
+| C3 | Gunicorn lifecycle and single scheduler owner | Done | `fix: give Gunicorn one scheduler owner and safe hooks` |
 | C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Done | `fix: preserve scheduler system jobs and live status` |
 | C7/C8 | Async execution status/timeouts; pool cancellation | Done | `fix: report async failures and preserve live pools` |
 | C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Pending | — |
@@ -39,6 +39,20 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after C7/C8) | 241 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after C5/C6) | 21 passed |
 | 2026-11-28 | `python -m pytest -q` (after C5/C6) | 243 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest tests/test_phase1_hardening.py -q` (after C3) | 24 passed |
+| 2026-11-28 | `python -m pytest -q` (after C3) | 246 passed, 1 skipped |
+
+## Operational notes
+
+- Gunicorn must run with `preload_app = False`. Each worker imports `run:app`
+  and owns its own AppState; no hook calls `create_app()` in the master.
+- Scheduler ownership is elected with a non-blocking file lock at
+  `<instance>/scheduler.lock`. Only the leader runs APScheduler jobs; other
+  workers retry every 30s if the leader dies. This is a single-host lock —
+  multi-host deployments should run a dedicated scheduler service instead.
+- Prometheus metrics remain per-worker. Aggregate across workers externally.
+- Run `flask db upgrade` once before starting workers (see C2 below).
+
 
 ## Deferred to Phase 2
 

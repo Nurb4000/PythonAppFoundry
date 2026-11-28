@@ -8,6 +8,7 @@ backwards compatibility with existing imports.
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone, timedelta
 
 from app import db
@@ -202,32 +203,90 @@ def _ensure_system_jobs(sched):
         )
 
 
+def _scheduler_lock_path(app):
+    """Path to the cross-process lock file used for leader election."""
+    return os.path.join(app.instance_path, 'scheduler.lock')
+
+
+def _start_election_monitor(app, state):
+    """Try periodically to take over if the current leader worker dies."""
+    if getattr(state, '_scheduler_monitor', None) is not None:
+        return
+
+    def monitor():
+        while True:
+            time.sleep(30)
+            if state.scheduler is not None:
+                return
+            with app.app_context():
+                _try_become_scheduler(app, state, monitor=False)
+
+    thread = threading.Thread(
+        target=monitor, name='paf-scheduler-election', daemon=True
+    )
+    state._scheduler_monitor = thread
+    thread.start()
+
+
+def _try_become_scheduler(app, state, monitor=True):
+    """Take the scheduler lock; non-leaders keep a takeover monitor (C3)."""
+    from app.services.process_lock import try_lock
+
+    if state.scheduler is not None:
+        return True
+    handle = try_lock(_scheduler_lock_path(app))
+    if handle is None:
+        logger.info(
+            'Scheduler is owned by another process; this worker (PID=%s) '
+            'will not run scheduled jobs', os.getpid(),
+        )
+        if monitor:
+            _start_election_monitor(app, state)
+        return False
+
+    state.scheduler_lock = handle
+    try:
+        _start_scheduler(app, state)
+    except Exception:
+        from app.services.process_lock import release_lock
+        release_lock(handle)
+        state.scheduler_lock = None
+        raise
+    return True
+
+
+def _start_scheduler(app, state):
+    """Start APScheduler and register all jobs in the elected leader."""
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    state.scheduler = BackgroundScheduler()
+    state.scheduler.start()
+
+    with app.app_context():
+        tasks = db.session.query(ScheduledTask).filter_by(enabled=True).all()
+        for task in tasks:
+            register_task(task)
+        db.session.commit()
+        _ensure_system_jobs(state.scheduler)
+
+    logger.info(
+        f'Scheduler started PID={os.getpid()} '
+        f'tasks={len(tasks)} jobs={len(state.scheduler.get_jobs())}'
+    )
+
+
 def init_scheduler(app):
-    """Initialize the scheduler, storing state in AppState for multi-process support."""
+    """Initialize the scheduler only in the elected leader process (C3)."""
     from app.services.app_state import get_state
     state = get_state(app)
+    state.scheduler_app = app
 
     if state.scheduler is not None:
         logger.info(f'Scheduler already running PID={os.getpid()}')
         return
 
-    state.scheduler_app = app
     try:
-        from apscheduler.schedulers.background import BackgroundScheduler
-        state.scheduler = BackgroundScheduler()
-        state.scheduler.start()
-
-        with app.app_context():
-            tasks = db.session.query(ScheduledTask).filter_by(enabled=True).all()
-            for task in tasks:
-                register_task(task)
-            db.session.commit()
-            _ensure_system_jobs(state.scheduler)
-
-        logger.info(
-            f'Scheduler started PID={os.getpid()} '
-            f'tasks={len(tasks)} jobs={len(state.scheduler.get_jobs())}'
-        )
+        _try_become_scheduler(app, state)
     except ImportError:
         logger.info('APScheduler not installed — scheduler disabled')
     except Exception as e:
