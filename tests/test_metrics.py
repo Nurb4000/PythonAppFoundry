@@ -5,19 +5,19 @@ import pytest
 class TestMetricsEndpoint:
     """Test the /__api/metrics endpoint."""
 
-    def test_metrics_returns_200(self, client):
+    def test_metrics_returns_200(self, logged_in_client):
         """Metrics endpoint should return 200."""
-        resp = client.get('/__api/metrics')
+        resp = logged_in_client.get('/__api/metrics')
         assert resp.status_code == 200
 
-    def test_metrics_content_type(self, client):
+    def test_metrics_content_type(self, logged_in_client):
         """Metrics should have text/plain content type."""
-        resp = client.get('/__api/metrics')
+        resp = logged_in_client.get('/__api/metrics')
         assert 'text/plain' in resp.mimetype
 
-    def test_metrics_format(self, client):
+    def test_metrics_format(self, logged_in_client):
         """Metrics should be in Prometheus exposition format."""
-        resp = client.get('/__api/metrics')
+        resp = logged_in_client.get('/__api/metrics')
         body = resp.data.decode()
         # Should contain HELP and TYPE comments
         assert '# HELP' in body or '# TYPE' in body
@@ -25,19 +25,19 @@ class TestMetricsEndpoint:
         lines = [l for l in body.split('\n') if l and not l.startswith('#')]
         assert len(lines) >= 0  # May be empty on first request
 
-    def test_http_requests_total_metric(self, client):
+    def test_http_requests_total_metric(self, logged_in_client):
         """After requests, http_requests_total should appear."""
         # Make a few requests
-        client.get('/__api/metrics')
-        client.get('/healthz')
+        logged_in_client.get('/__api/metrics')
+        logged_in_client.get('/healthz')
 
-        resp = client.get('/__api/metrics')
+        resp = logged_in_client.get('/__api/metrics')
         body = resp.data.decode()
         assert 'http_requests_total' in body
 
-    def test_http_active_requests_metric(self, client):
+    def test_http_active_requests_metric(self, logged_in_client):
         """http_active_requests gauge should be present."""
-        resp = client.get('/__api/metrics')
+        resp = logged_in_client.get('/__api/metrics')
         body = resp.data.decode()
         assert 'http_active_requests' in body
 

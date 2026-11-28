@@ -69,7 +69,7 @@ class TestApiEndpointsRestored:
         assert spec['openapi'].startswith('3.')
         assert 'paths' in spec
 
-    def test_metrics_dead_letter_count_uses_status(self, client, app_context):
+    def test_metrics_dead_letter_count_uses_status(self, logged_in_client, app_context):
         from unittest.mock import patch
         from app.models import DeadLetterEntry
 
@@ -80,7 +80,7 @@ class TestApiEndpointsRestored:
         db.session.commit()
 
         with patch('app.services.metrics.set_dead_letter_count') as set_count:
-            resp = client.get('/__api/metrics')
+            resp = logged_in_client.get('/__api/metrics')
 
         assert resp.status_code == 200
         set_count.assert_called_once()

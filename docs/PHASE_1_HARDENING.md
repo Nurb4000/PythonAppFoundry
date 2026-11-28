@@ -17,7 +17,7 @@ F2–F14 product gaps and P3 i18n/a11y work.
 | C3 | Gunicorn lifecycle and single scheduler owner | Done | `fix: give Gunicorn one scheduler owner and safe hooks` |
 | C5/C6 | System jobs survive `refresh_tasks()`; fix stale scheduler alias | Done | `fix: preserve scheduler system jobs and live status` |
 | C7/C8 | Async execution status/timeouts; pool cancellation | Done | `fix: report async failures and preserve live pools` |
-| C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Pending | — |
+| C9/C10 | Atomic rate limits; enforce API keys on `/__api` | Done | `fix: make rate limits atomic and enforce API keys` |
 | S5 | Remove active-content uploads; force attachment | Done | `fix(security): block active-content uploads and force attachment` |
 | S9 | Escape script-generated HTML/JS; remove `|safe` on form schema | Done | `fix(security): escape script-generated markup` |
 | S11 | Sanitize/escape incoming email HTML | Done | `fix(security): sandbox untrusted incoming email HTML` |
@@ -43,6 +43,7 @@ _Updated after each commit with commands and results._
 | 2026-11-28 | `python -m pytest -q` (after C3) | 246 passed, 1 skipped |
 | 2026-11-28 | `python -m pytest tests/test_migrations.py -q` (after C2) | 14 passed |
 | 2026-11-28 | `python -m pytest -q` (after C2) | 249 passed, 1 skipped |
+| 2026-11-28 | `python -m pytest -q` (after C9/C10) | 253 passed, 1 skipped |
 
 ## Operational notes
 
@@ -61,6 +62,11 @@ _Updated after each commit with commands and results._
 - For an existing untracked SQLite database, run
   `python scripts/repair_legacy_db.py sqlite:///instance/data.db` (it writes a
   `.bak` first) or simply start the app once, which performs the same repair.
+- `/__api` endpoints now require an authenticated session or `X-API-Key`.
+  `/__api/metrics` is authenticated too; Prometheus must use a read-only API
+  key (or a network-restricted scraper) rather than anonymous access. API-key
+  rate limits and all `rate_limit_attempts` writes are atomic in one SQL
+  statement; the in-memory fallback is process-local and mutex-protected.
 
 
 ## Deferred to Phase 2

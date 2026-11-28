@@ -390,3 +390,66 @@ class TestSchedulerLeaderElection:
         namespace = {}
         exec((root / 'gunicorn.conf.py').read_text(), namespace)
         assert namespace['preload_app'] is False
+
+
+class TestAtomicRateLimits:
+    """C9: count-and-insert must be one atomic database operation."""
+
+    def test_concurrent_requests_cannot_share_one_slot(self, app):
+        import threading
+        import time
+        import uuid
+        from concurrent.futures import ThreadPoolExecutor
+
+        from app import db
+        from app.services.rate_limiter import atomic_check_and_record
+
+        key = f'c9-atomic-{uuid.uuid4().hex}'
+
+        def worker():
+            with app.app_context():
+                barrier.wait()
+                for _ in range(10):
+                    try:
+                        return atomic_check_and_record(key, [(300, 1)])[0]
+                    except Exception:
+                        # SQLite can return SQLITE_BUSY under a write race;
+                        # retrying is safe because a failed INSERT adds no row.
+                        time.sleep(0.01)
+                raise AssertionError('rate limiter never succeeded')
+
+        barrier = threading.Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [future.result() for future in [pool.submit(worker) for _ in range(2)]]
+
+        assert sorted(results) == [False, True]
+        with app.app_context():
+            from app.models import RateLimitAttempt
+            assert db.session.query(RateLimitAttempt).filter_by(key=key).count() == 1
+
+
+class TestApiKeyEnforcement:
+    """C10: /__api must accept API keys and attribute requests in API logs."""
+
+    def test_api_key_header_grants_access_and_is_logged(self, client, admin_user,
+                                                        app_context):
+        from app import db
+        from app.models import ApiLog
+        from app.services.api_key import create_api_key
+
+        key, token = create_api_key('Phase 1 key', admin_user.id)
+        response = client.get('/__api/modules', headers={'X-API-Key': token})
+        assert response.status_code == 200
+
+        log = db.session.query(ApiLog).filter_by(path='/__api/modules').first()
+        assert log is not None
+        assert log.api_key_id == key.id
+
+    def test_missing_or_invalid_api_key_is_rejected(self, client):
+        assert client.get('/__api/modules').status_code == 401
+        assert client.get(
+            '/__api/modules', headers={'X-API-Key': 'paf_sk_bad_token'}
+        ).status_code == 401
+
+    def test_execution_status_requires_authentication(self, client):
+        assert client.get('/__api/execution/1').status_code == 401

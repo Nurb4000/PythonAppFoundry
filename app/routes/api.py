@@ -1,20 +1,61 @@
-from flask import Blueprint, request, jsonify, current_app, Response
-from flask_login import login_required, current_user
+from functools import wraps
+
+from flask import Blueprint, g, request, jsonify, current_app, Response
+from flask_login import current_user
 
 from app import db
-from app.models import Module, Route, Script, Form, ScheduledTask, Trigger
+from app.models import Module, User, Route, Script, Form, ScheduledTask, Trigger
 from app.services.bundle import export_module, import_module
 from app.services.sql_builder import validate_read_only
 
 api_bp = Blueprint('api', __name__)
 
 
-def admin_required(f):
-    from functools import wraps
+def _authenticated_user():
+    """Return the current principal from a login session or an API key.
+
+    A valid ``X-API-Key`` (or ``api_key`` query parameter) sets
+    ``g._api_key_id`` so API logs can attribute the request (C10).
+    """
+    if current_user.is_authenticated:
+        return current_user
+
+    token = request.headers.get('X-API-Key') or request.args.get('api_key')
+    if not token:
+        return None
+
+    from app.services.api_key import validate_api_key
+    key = validate_api_key(token)
+    if key is None:
+        return None
+
+    user = db.session.get(User, key.user_id)
+    if user is None or not user.is_active:
+        return None
+
+    g._api_key_id = key.id
+    g.api_key = key
+    g.api_key_user = user
+    return user
+
+
+def api_key_or_login_required(f):
+    """Require either an authenticated session or a valid API key."""
     @wraps(f)
-    @login_required
     def wrapper(*a, **kw):
-        if current_user.role != 'admin':
+        if _authenticated_user() is None:
+            return jsonify({'error': 'Authentication required'}), 401
+        return f(*a, **kw)
+    return wrapper
+
+
+def admin_required(f):
+    @wraps(f)
+    def wrapper(*a, **kw):
+        user = _authenticated_user()
+        if user is None:
+            return jsonify({'error': 'Authentication required'}), 401
+        if user.role != 'admin':
             return jsonify({'error': 'Admin required'}), 403
         return f(*a, **kw)
     return wrapper
@@ -26,6 +67,9 @@ def api_export(slug):
     module = db.session.query(Module).filter_by(slug=slug).first()
     if not module:
         return jsonify({'error': 'Module not found'}), 404
+    api_key = getattr(g, 'api_key', None)
+    if api_key is not None and api_key.module_id and api_key.module_id != module.id:
+        return jsonify({'error': 'API key is not scoped to this module'}), 403
     xml_str = export_module(module)
     from flask import Response
     return Response(
@@ -54,9 +98,13 @@ def api_import():
 
 
 @api_bp.route('/modules', methods=['GET'])
-@login_required
+@api_key_or_login_required
 def api_list_modules():
-    modules = db.session.query(Module).all()
+    query = db.session.query(Module)
+    api_key = getattr(g, 'api_key', None)
+    if api_key is not None and api_key.module_id:
+        query = query.filter_by(id=api_key.module_id)
+    modules = query.all()
     return jsonify([{
         'id': m.id,
         'name': m.name,
@@ -71,7 +119,7 @@ def api_list_modules():
 
 
 @api_bp.route('/upload', methods=['POST'])
-@login_required
+@api_key_or_login_required
 def api_upload_file():
     """Upload a file and return JSON with the upload details."""
     if 'file' not in request.files:
@@ -98,7 +146,7 @@ def api_upload_file():
 
 
 @api_bp.route('/uploads', methods=['GET'])
-@login_required
+@api_key_or_login_required
 def api_list_uploads():
     """List all uploaded files (paginated)."""
     from app.models import Upload
@@ -128,7 +176,7 @@ def api_list_uploads():
 
 
 @api_bp.route('/queries/<int:id>/run', methods=['POST'])
-@login_required
+@api_key_or_login_required
 def api_run_query(id):
     from app.models import QueryReport
     q = QueryReport.query.get_or_404(id)
@@ -246,6 +294,7 @@ def api_webhook(slug):
 
 
 @api_bp.route('/execution/<int:execution_id>')
+@api_key_or_login_required
 def api_execution_status(execution_id):
     """Poll for async script execution status. Returns Retry-After header for pending jobs."""
     from app.services.async_executor import get_status
@@ -264,7 +313,7 @@ def api_execution_status(execution_id):
 # ── OpenAPI Spec ──
 
 @api_bp.route('/openapi.json')
-@login_required
+@api_key_or_login_required
 def api_openapi():
     """Return the OpenAPI specification as JSON."""
     from app.services.openapi import export_openapi_json
@@ -273,7 +322,7 @@ def api_openapi():
 
 
 @api_bp.route('/swagger')
-@login_required
+@api_key_or_login_required
 def api_swagger():
     """Serve Swagger UI for the OpenAPI spec."""
     swagger_ui = '''<!DOCTYPE html>
@@ -297,6 +346,7 @@ def api_swagger():
 
 
 @api_bp.route('/metrics')
+@api_key_or_login_required
 def api_metrics():
     """Prometheus-compatible metrics endpoint."""
     from app.services.metrics import generate_metrics, set_dead_letter_count

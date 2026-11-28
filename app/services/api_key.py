@@ -69,50 +69,38 @@ def validate_api_key(token: str) -> ApiKey | None:
     if not token or not token.startswith('paf_sk_'):
         return None
 
-    keys = db.session.query(ApiKey).filter_by(is_active=True).all()
+    # Tokens are paf_sk_<8 hex>_<48 chars>; filter by prefix so validation
+    # does not bcrypt-check every active key in the database (C9).
+    prefix = token.rsplit('_', 1)[0]
+    keys = db.session.query(ApiKey).filter_by(
+        is_active=True, key_prefix=prefix
+    ).all()
+
     for k in keys:
         if bcrypt.checkpw(token.encode('utf-8'), k.key_hash.encode('utf-8')):
-            # Check expiration
             now = datetime.now(timezone.utc)
             if k.expires_at and now > k.expires_at:
                 return None
 
-            # Check per-key rate limits
-            from app.models import RateLimitAttempt
-            from sqlalchemy import text
-
-            minute_ago = now - __import__('datetime').timedelta(minutes=1)
-            hour_ago = now - __import__('datetime').timedelta(hours=1)
-
-            # Count requests in the last minute
-            minute_count = db.session.execute(
-                text('SELECT COUNT(*) FROM rate_limit_attempts '
-                     'WHERE key = :key AND timestamp > :minute_start'),
-                {'key': f'apikey:{k.id}', 'minute_start': minute_ago.timestamp()},
-            ).scalar()
-
-            # Count requests in the last hour
-            hour_count = db.session.execute(
-                text('SELECT COUNT(*) FROM rate_limit_attempts '
-                     'WHERE key = :key AND timestamp > :hour_start'),
-                {'key': f'apikey:{k.id}', 'hour_start': hour_ago.timestamp()},
-            ).scalar()
-
-            # Check per-minute limit (0 means unlimited)
-            if k.max_requests_per_minute and minute_count >= k.max_requests_per_minute:
-                logger.warning(f'API key rate limited (per-minute): {k.name} (id={k.id})')
+            # Atomic check-and-insert: concurrent requests cannot all pass the
+            # count check and then insert their attempt (C9). Keep the
+            # transaction open so usage stats are committed together.
+            from app.services.rate_limiter import atomic_check_and_record
+            try:
+                limited, _ = atomic_check_and_record(f'apikey:{k.id}', [
+                    (60, k.max_requests_per_minute or 0),
+                    (3600, k.max_requests_per_hour or 0),
+                ], commit=False)
+            except Exception:
+                db.session.rollback()
+                logger.exception('API key rate-limit check failed; failing closed')
                 return None
 
-            # Check per-hour limit (0 means unlimited)
-            if k.max_requests_per_hour and hour_count >= k.max_requests_per_hour:
-                logger.warning(f'API key rate limited (per-hour): {k.name} (id={k.id})')
+            if limited:
+                logger.warning(f'API key rate limited: {k.name} (id={k.id})')
+                db.session.rollback()
                 return None
 
-            # Record this request for rate limiting
-            attempt = RateLimitAttempt(key=f'apikey:{k.id}', timestamp=now.timestamp())
-            db.session.add(attempt)
-
-            # Update usage stats
             k.last_used_at = now
             k.request_count = (k.request_count or 0) + 1
             db.session.commit()
